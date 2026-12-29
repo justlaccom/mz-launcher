@@ -1,0 +1,63 @@
+/* Couleurs du plastique des consoles 16 bits : coque gris lavande, boutons violets, encre profonde. */
+@theme {
+  --font-display: "Dela Gothic One", "Arial Black", sans-serif;
+  --font-sans: "M PLUS 2 Variable", "Segoe UI", system-ui, sans-serif;
+
+  --color-shell: var(--shell);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-edge: var(--edge);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-violet: var(--violet);
+  --color-violet-deep: var(--violet-deep);
+  --color-violet-ink: var(--violet-ink);
+  --color-alert: var(--alert);
+
+  --ease-slot: cubic-bezier(0.3, 1.25, 0.5, 1);
+}
+
+:root {
+  color-scheme: light;
+  --shell: #d5d3dd;
+  --raised: #e9e7f0;
+  --sunken: #c4c1cf;
+  --edge: #aeaabd;
+  --ink: #241e42;
+  --soft: #544d70;
+  --violet: #5546a6;
+  --violet-deep: #3a2f7d;
+  --violet-ink: #4a3c98;
+  --alert: #a32650;
+}
+
+@layer base {
+  body {
+    background: var(--shell);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--edge) transparent;
+  }
+  :focus-visible {
+    outline: 3px solid var(--violet);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

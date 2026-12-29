@@ -1,0 +1,29 @@
+name: Publication
+
+# Un tag « v1.2.3 » compile l'installateur et le publie.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Vérifier que le tag correspond à la version du projet
+        run: |
+          for v in \
+            "$(sed -n 's/^version = "\(.*\)"/\1/p' src/launcher/Cargo.toml)" \
+            "$(jq -r .version src/launcher/src-tauri/tauri.conf.json)"; do
+            test "v$v" = "$GITHUB_REF_NAME"
+          done
+      - run: docker build --target export -f src/launcher/Dockerfile --output type=local,dest=dist src
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --title "Mz Launcher ${GITHUB_REF_NAME#v}" --generate-notes
+          dist/MzLauncher-Setup.exe dist/SHA256SUMS.txt

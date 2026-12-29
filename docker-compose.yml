@@ -1,0 +1,55 @@
+name: mz-launcher
+
+services:
+  # Compile l'installateur Windows et le dépose dans ./dist
+  #   docker compose run --rm --build launcher
+  launcher:
+    profiles: ["build"]
+    build:
+      context: ./src
+      dockerfile: launcher/Dockerfile
+      target: build
+    command: sh -c "cp /out/* /dist/"
+    volumes:
+      - ./dist:/dist
+
+  # Tests du cœur Rust
+  #   docker compose build tests
+  tests:
+    profiles: ["build"]
+    build:
+      context: ./src
+      dockerfile: launcher/Dockerfile
+      target: test
+
+  # Site mz.laccom.net
+  site:
+    image: mz-launcher-site:latest
+    build:
+      context: ./src
+      dockerfile: site/Dockerfile
+    restart: unless-stopped
+    expose:
+      - "7316"
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      - mz
+
+  # Tunnel Cloudflare, en production uniquement :
+  #   MZ_TUNNEL_TOKEN=... docker compose --profile prod up -d
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["prod"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${MZ_TUNNEL_TOKEN:-}
+    restart: unless-stopped
+    depends_on:
+      - site
+    networks:
+      - mz
+
+networks:
+  mz:

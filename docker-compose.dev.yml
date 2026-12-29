@@ -1,0 +1,6 @@
+# Développement local : rend le site accessible depuis ce PC uniquement.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build site
+services:
+  site:
+    ports:
+      - "127.0.0.1:7316:7316"
