@@ -1,16 +1,24 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Game {
     Schedule1,
     Minecraft,
+    LethalCompany,
+    Repo,
+    Peak,
+    Valheim,
+    ContentWarning,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Loader {
     MelonLoader,
+    BepInEx,
     Fabric,
     Quilt,
     NeoForge,
@@ -18,10 +26,21 @@ pub enum Loader {
 }
 
 impl Loader {
+    pub fn name(self) -> &'static str {
+        match self {
+            Loader::MelonLoader => "MelonLoader",
+            Loader::BepInEx => "BepInEx",
+            Loader::Fabric => "Fabric",
+            Loader::Quilt => "Quilt",
+            Loader::NeoForge => "NeoForge",
+            Loader::Forge => "Forge",
+        }
+    }
     /// Identifiant utilisé par Modrinth.
     pub fn slug(self) -> &'static str {
         match self {
             Loader::MelonLoader => "melonloader",
+            Loader::BepInEx => "bepinex",
             Loader::Fabric => "fabric",
             Loader::Quilt => "quilt",
             Loader::NeoForge => "neoforge",
@@ -30,7 +49,7 @@ impl Loader {
     }
 }
 
-/// Moteur de script de Schedule I : la branche Steam par défaut est en IL2CPP, « alternate » en Mono.
+/// Moteur de script d'un jeu Unity. Schedule I a les deux : sa branche Steam par défaut est en IL2CPP, « alternate » en Mono.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Backend {
@@ -100,7 +119,7 @@ pub struct Instance {
     pub game: Game,
     pub loader: Loader,
     pub loader_version: String,
-    /// Version de Minecraft ; vide pour Schedule I, qui suit la version installée par Steam.
+    /// Version de Minecraft ; vide pour les jeux Steam, qui suivent la version installée.
     #[serde(default)]
     pub game_version: String,
     /// Identifiant de version dans le launcher officiel (Minecraft).
@@ -129,7 +148,11 @@ pub struct NewInstance {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Settings {
+    /// Dossiers choisis à la main, quand Steam ne suffit pas à trouver le jeu.
     #[serde(default)]
+    pub game_dirs: BTreeMap<Game, String>,
+    /// Ancien réglage (jusqu'à la 0.2.0), repris dans `game_dirs` à la lecture.
+    #[serde(default, skip_serializing)]
     pub schedule_dir: Option<String>,
 }
 
@@ -143,7 +166,7 @@ pub struct SearchItem {
     pub downloads: u64,
     pub updated: String,
     pub url: String,
-    /// Le mod vise l'autre moteur de Schedule I.
+    /// Le mod vise l'autre moteur du jeu (Schedule I).
     pub other_backend: bool,
 }
 
@@ -159,6 +182,14 @@ pub enum Sort {
     Downloads,
     Updated,
     Relevance,
+}
+
+/// Résultat d'une installation : le mod demandé en premier, puis ses dépendances.
+#[derive(Debug, Clone, Serialize)]
+pub struct Installed {
+    pub names: Vec<String>,
+    /// Mods d'un pack que Thunderstore ne propose plus, donc non installés.
+    pub missing: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

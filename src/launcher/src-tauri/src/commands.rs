@@ -1,14 +1,17 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use mz_core::model::*;
-use mz_core::{minecraft, Launcher};
+use mz_core::{minecraft, update, Launcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 
 type App<'a> = State<'a, Arc<Launcher>>;
 type Res<T> = Result<T, String>;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Message complet, avec ses causes, affiché tel quel dans l'interface.
 fn text(e: anyhow::Error) -> String {
@@ -19,7 +22,8 @@ fn text(e: anyhow::Error) -> String {
 pub struct AppState {
     instances: Vec<Instance>,
     running: Vec<String>,
-    schedule_dir: Option<String>,
+    /// Jeux Steam trouvés, avec leur dossier.
+    game_dirs: BTreeMap<Game, PathBuf>,
     minecraft_launcher: bool,
     version: &'static str,
 }
@@ -43,15 +47,15 @@ pub async fn app_state(l: App<'_>) -> Res<AppState> {
     Ok(AppState {
         instances: l.instances(),
         running: l.running(),
-        schedule_dir: l.schedule_dir().map(|d| d.display().to_string()),
+        game_dirs: l.game_dirs(),
         minecraft_launcher: minecraft::launcher_found(),
-        version: env!("CARGO_PKG_VERSION"),
+        version: VERSION,
     })
 }
 
 #[tauri::command]
-pub async fn melonloader_versions(l: App<'_>) -> Res<Vec<String>> {
-    l.melonloader_versions().await.map_err(text)
+pub async fn loader_versions(l: App<'_>, game: Game) -> Res<Vec<String>> {
+    l.loader_versions(game).await.map_err(text)
 }
 
 #[tauri::command]
@@ -85,7 +89,7 @@ pub async fn search_mods(l: App<'_>, id: String, query: String, kind: Kind, sort
 }
 
 #[tauri::command]
-pub async fn install_mod(app: AppHandle, l: App<'_>, id: String, key: String, kind: Kind, task: String) -> Res<Vec<String>> {
+pub async fn install_mod(app: AppHandle, l: App<'_>, id: String, key: String, kind: Kind, task: String) -> Res<Installed> {
     l.install(&id, &key, kind, &reporter(app, task)).await.map_err(text)
 }
 
@@ -130,16 +134,24 @@ pub async fn open_folder(app: AppHandle, l: App<'_>, id: String) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn set_schedule_dir(l: App<'_>, dir: Option<PathBuf>) -> Res<()> {
-    l.set_schedule_dir(dir).map_err(text)
+pub async fn set_game_dir(l: App<'_>, game: Game, dir: Option<PathBuf>) -> Res<()> {
+    l.set_game_dir(game, dir).map_err(text)
 }
 
 /// Numéro de la dernière version publiée, si elle est plus récente que celle-ci.
 #[tauri::command]
 pub async fn newer_release(l: App<'_>) -> Res<Option<String>> {
-    let release: serde_json::Value =
-        l.net().json("https://api.github.com/repos/justlaccom/mz-launcher/releases/latest").await.map_err(text)?;
-    let parse = |v: &str| v.trim_start_matches('v').split('.').map(|n| n.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
-    let tag = release["tag_name"].as_str().unwrap_or_default();
-    Ok((parse(tag) > parse(env!("CARGO_PKG_VERSION"))).then(|| tag.trim_start_matches('v').to_owned()))
+    Ok(update::check(l.net(), VERSION).await.map_err(text)?.map(|u| u.version))
+}
+
+/// Télécharge la nouvelle version, démarre son installateur et ferme l'application, qui se rouvrira à jour.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, l: App<'_>, task: String) -> Res<()> {
+    let installer = l.download_update(VERSION, &reporter(app.clone(), task)).await.map_err(text)?;
+    if std::env::var_os("MZ_DATA_DIR").is_some() {
+        return Err("Version d'essai : l'installateur est téléchargé et vérifié, mais il n'est pas lancé.".into());
+    }
+    update::start(&installer).map_err(text)?;
+    app.exit(0);
+    Ok(())
 }

@@ -1,6 +1,6 @@
 [package]
 name = "mz-core"
-description = "Environnements de mods isolés pour Schedule I et Minecraft"
+description = "Environnements de mods isolés pour jeux Unity et Minecraft"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -14,6 +14,7 @@ type Tab = 'mods' | 'catalog' | 'settings'
 
 type Props = {
   initial: Instance
+  initialTab?: Tab
   state: AppState
   starting: boolean
   tasks: Record<string, Progress | undefined>
@@ -24,9 +25,9 @@ type Props = {
   onDeleted: () => void
 }
 
-export function InstancePage({ initial, state, starting, tasks, setTask, notify, refresh, onPlay, onDeleted }: Props) {
+export function InstancePage({ initial, initialTab, state, starting, tasks, setTask, notify, refresh, onPlay, onDeleted }: Props) {
   const [instance, setInstance] = useState(initial)
-  const [tab, setTab] = useState<Tab>(initial.mods.length ? 'mods' : 'catalog')
+  const [tab, setTab] = useState<Tab>(initialTab ?? (initial.mods.length ? 'mods' : 'catalog'))
   const [updates, setUpdates] = useState<Record<string, string>>({})
   const [dropping, setDropping] = useState(false)
   const { id, mods } = instance
@@ -78,9 +79,10 @@ export function InstancePage({ initial, state, starting, tasks, setTask, notify,
     const task = taskId(item.key)
     setTask(task, { task, label: item.name, ratio: null })
     try {
-      const names = await api.install(id, item.key, kind, task)
+      const { names, missing } = await api.install(id, item.key, kind, task)
       const extra = names.length - 1
       notify(extra ? `${item.name} ${verb}, avec ${plural(extra, 'dépendance')}` : `${item.name} ${verb}`)
+      if (missing.length) notify(`Thunderstore ne propose plus ${plural(missing.length, 'mod')} de ce pack : ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}. Le reste est installé.`, true)
       setUpdates(({ [item.key]: _, ...rest }) => rest)
     } catch (e) {
       notify(String(e), true)

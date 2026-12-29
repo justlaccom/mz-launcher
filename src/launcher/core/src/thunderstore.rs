@@ -4,18 +4,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use futures_util::{stream, StreamExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
 
 use crate::files::write_atomic;
-use crate::model::{Backend, SearchItem, SearchPage, Sort};
+use crate::model::{Backend, Loader, SearchItem, SearchPage, Sort};
 use crate::net::Net;
 
-const INDEX: &str = "https://thunderstore.io/c/schedule-i/api/v1/package-listing-index/";
-const MAX_AGE: Duration = Duration::from_secs(3600);
-pub const MELONLOADER: &str = "LavaGang-MelonLoader";
-/// Paquets du catalogue qui ne sont pas des mods à installer dans un environnement.
-const HIDDEN: [&str; 3] = [MELONLOADER, "ebkr-r2modman", "Kesomannen-GaleModManager"];
+const MAX_AGE: Duration = Duration::from_secs(3 * 3600);
+/// Autres gestionnaires de mods : ils sont au catalogue, mais n'ont rien à faire dans un environnement.
+const HIDDEN: [&str; 2] = ["ebkr-r2modman", "Kesomannen-GaleModManager"];
 
+/// Paquet du catalogue, réduit à ce qui sert : celui de Lethal Company pèse 350 Mo dans sa forme d'origine.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Package {
     pub name: String,
@@ -23,14 +23,13 @@ pub struct Package {
     pub owner: String,
     pub package_url: String,
     pub date_updated: String,
-    #[serde(default)]
     pub is_deprecated: bool,
-    #[serde(default)]
     pub has_nsfw_content: bool,
-    #[serde(default)]
     pub categories: Vec<String>,
-    /// De la plus récente à la plus ancienne.
-    pub versions: Vec<Version>,
+    pub downloads: u64,
+    pub latest: Version,
+    /// Tous les numéros de version, du plus récent au plus ancien. Gardés pour les chargeurs seulement.
+    pub versions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,20 +41,86 @@ pub struct Version {
     pub icon: String,
     #[serde(default)]
     pub dependencies: Vec<String>,
-    pub download_url: String,
+}
+
+/// Forme publiée par Thunderstore.
+#[derive(Deserialize)]
+struct RawPackage {
+    name: String,
+    full_name: String,
+    owner: String,
+    package_url: String,
+    date_updated: String,
     #[serde(default)]
-    pub downloads: u64,
+    is_deprecated: bool,
+    #[serde(default)]
+    has_nsfw_content: bool,
+    #[serde(default)]
+    categories: Vec<String>,
+    versions: Vec<RawVersion>,
+}
+
+#[derive(Deserialize)]
+struct RawVersion {
+    version_number: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    icon: String,
+    #[serde(default)]
+    dependencies: Vec<String>,
+    #[serde(default)]
+    downloads: u64,
+}
+
+impl RawPackage {
+    fn compact(self) -> Option<Package> {
+        let downloads = self.versions.iter().map(|v| v.downloads).sum();
+        let versions = match loader_of(&self.full_name) {
+            Some(_) => self.versions.iter().map(|v| v.version_number.clone()).collect(),
+            None => vec![],
+        };
+        let last = self.versions.into_iter().next()?;
+        Some(Package {
+            latest: Version {
+                version_number: last.version_number,
+                description: last.description,
+                icon: last.icon,
+                dependencies: last.dependencies,
+            },
+            name: self.name,
+            full_name: self.full_name,
+            owner: self.owner,
+            package_url: self.package_url,
+            date_updated: self.date_updated,
+            is_deprecated: self.is_deprecated,
+            has_nsfw_content: self.has_nsfw_content,
+            categories: self.categories,
+            downloads,
+            versions,
+        })
+    }
+}
+
+/// Chargeur que ce paquet installe. BepInEx a un paquet par jeu, et les mods en citent parfois un autre.
+pub fn loader_of(key: &str) -> Option<Loader> {
+    let name = key.rsplit_once('-').map_or(key, |(_, name)| name);
+    match name {
+        "MelonLoader" => Some(Loader::MelonLoader),
+        n if n.starts_with("BepInExPack") => Some(Loader::BepInEx),
+        _ => None,
+    }
 }
 
 impl Package {
     pub fn title(&self) -> String {
         self.name.replace('_', " ")
     }
-    pub fn latest(&self) -> &Version {
-        &self.versions[0]
+    pub fn download_url(&self, version: &str) -> String {
+        format!("https://thunderstore.io/package/download/{}/{}/{version}/", self.owner, self.name)
     }
-    fn downloads(&self) -> u64 {
-        self.versions.iter().map(|v| v.downloads).sum()
+    pub fn is_modpack(&self) -> bool {
+        self.categories.iter().any(|c| c.eq_ignore_ascii_case("Modpacks"))
     }
     /// Le paquet n'est publié que pour l'autre moteur du jeu.
     pub fn other_backend(&self, backend: Backend) -> bool {
@@ -65,18 +130,25 @@ impl Package {
             Backend::Mono => has("IL2CPP") && !has("Mono"),
         }
     }
-    fn installable(&self) -> bool {
+    /// Chargeur demandé par le paquet, s'il ne fonctionne pas avec celui de l'environnement.
+    pub fn other_loader(&self, loader: Loader) -> Option<Loader> {
+        let mut wanted = self.latest.dependencies.iter().filter_map(|d| loader_of(dep_key(d)));
+        let first = wanted.next()?;
+        (first != loader && wanted.all(|l| l != loader)).then_some(first)
+    }
+    fn installable(&self, loader: Loader) -> bool {
         !self.is_deprecated
             && !self.has_nsfw_content
             && !HIDDEN.contains(&self.full_name.as_str())
-            && !self.latest().dependencies.iter().any(|d| d.starts_with("BepInEx-"))
+            && loader_of(&self.full_name).is_none()
+            && self.other_loader(loader).is_none()
     }
 }
 
 pub type Catalog = Arc<Vec<Package>>;
 
-pub async fn catalog(net: &Net, cache_dir: &Path) -> Result<Catalog> {
-    let path = cache_dir.join("thunderstore-schedule-i.json");
+pub async fn catalog(net: &Net, cache_dir: &Path, community: &str) -> Result<Catalog> {
+    let path = cache_dir.join(format!("thunderstore-{community}.json"));
     let fresh = path
         .metadata()
         .and_then(|m| m.modified())
@@ -86,7 +158,7 @@ pub async fn catalog(net: &Net, cache_dir: &Path) -> Result<Catalog> {
             return Ok(Arc::new(list));
         }
     }
-    match fetch(net).await {
+    match fetch(net, community).await {
         Ok(list) => {
             write_atomic(&path, &serde_json::to_vec(&list)?)?;
             Ok(Arc::new(list))
@@ -100,15 +172,24 @@ fn read_cache(path: &Path) -> Result<Vec<Package>> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 
-async fn fetch(net: &Net) -> Result<Vec<Package>> {
-    let chunks: Vec<String> = serde_json::from_slice(&gunzip(net.bytes(INDEX).await?)?)?;
-    let mut all: Vec<Package> = vec![];
-    for url in chunks {
-        let part: Vec<Package> =
-            serde_json::from_slice(&gunzip(net.bytes(&url).await?)?).context("Catalogue Thunderstore illisible")?;
-        all.extend(part.into_iter().filter(|p| !p.versions.is_empty()));
-    }
-    Ok(all)
+async fn fetch(net: &Net, community: &str) -> Result<Vec<Package>> {
+    let index = format!("https://thunderstore.io/c/{community}/api/v1/package-listing-index/");
+    let chunks: Vec<String> = serde_json::from_slice(&gunzip(net.bytes(&index).await?)?)?;
+    // Quatre morceaux à la fois : assez pour aller vite, sans garder tout le catalogue brut en mémoire.
+    let parts: Vec<Vec<Package>> = stream::iter(chunks)
+        .map(|url| async move {
+            let data = net.bytes(&url).await?;
+            tokio::task::spawn_blocking(move || read_chunk(data)).await?
+        })
+        .buffered(4)
+        .try_collect()
+        .await?;
+    Ok(parts.into_iter().flatten().collect())
+}
+
+fn read_chunk(data: Vec<u8>) -> Result<Vec<Package>> {
+    let raw: Vec<RawPackage> = serde_json::from_slice(&gunzip(data)?).context("Catalogue Thunderstore illisible")?;
+    Ok(raw.into_iter().filter_map(RawPackage::compact).collect())
 }
 
 fn gunzip(data: Vec<u8>) -> Result<Vec<u8>> {
@@ -129,25 +210,25 @@ pub fn dep_key(dep: &str) -> &str {
     dep.rsplit_once('-').map_or(dep, |(key, _)| key)
 }
 
-pub fn search(catalog: &[Package], query: &str, sort: Sort, offset: usize, limit: usize, backend: Backend) -> SearchPage {
+pub fn search(catalog: &[Package], query: &str, sort: Sort, offset: usize, limit: usize, loader: Loader, backend: Backend) -> SearchPage {
     let words: Vec<String> = query.to_lowercase().split([' ', '_', '-']).filter(|w| !w.is_empty()).map(str::to_owned).collect();
     let mut hits: Vec<(&Package, bool)> = catalog
         .iter()
-        .filter(|p| p.installable())
+        .filter(|p| p.installable(loader))
         // En parcourant, seuls les mods utilisables ici ; une recherche par nom montre tout, avec un avertissement.
         .filter(|p| !words.is_empty() || !p.other_backend(backend))
         .filter_map(|p| {
             let title = p.title().to_lowercase();
             let compact = title.replace(' ', "");
-            let rest = format!("{} {}", p.owner, p.latest().description).to_lowercase();
+            let rest = format!("{} {}", p.owner, p.latest.description).to_lowercase();
             let in_title = |w: &String| title.contains(w) || compact.contains(w);
             words.iter().all(|w| in_title(w) || rest.contains(w)).then(|| (p, words.iter().all(in_title)))
         })
         .collect();
     match sort {
         Sort::Updated => hits.sort_by(|a, b| b.0.date_updated.cmp(&a.0.date_updated)),
-        Sort::Downloads => hits.sort_by_key(|(p, _)| std::cmp::Reverse(p.downloads())),
-        Sort::Relevance => hits.sort_by_key(|(p, title)| std::cmp::Reverse((*title, p.downloads()))),
+        Sort::Downloads => hits.sort_by_key(|(p, _)| std::cmp::Reverse(p.downloads)),
+        Sort::Relevance => hits.sort_by_key(|(p, title)| std::cmp::Reverse((*title, p.downloads))),
     }
     let items = hits
         .iter()
@@ -157,9 +238,9 @@ pub fn search(catalog: &[Package], query: &str, sort: Sort, offset: usize, limit
             key: p.full_name.clone(),
             name: p.title(),
             author: p.owner.clone(),
-            description: p.latest().description.clone(),
-            icon: Some(p.latest().icon.clone()).filter(|i| !i.is_empty()),
-            downloads: p.downloads(),
+            description: p.latest.description.clone(),
+            icon: Some(p.latest.icon.clone()).filter(|i| !i.is_empty()),
+            downloads: p.downloads,
             updated: p.date_updated.clone(),
             url: p.package_url.clone(),
             other_backend: p.other_backend(backend),
@@ -176,7 +257,44 @@ pub enum Target {
     Config,
 }
 
-/// Décide où va chaque fichier d'une archive de mod. Les auteurs n'ont pas tous la même arborescence.
+/// Dossiers de BepInEx qu'un mod peut viser.
+const ROUTES: [&str; 6] = ["plugins", "patchers", "monomod", "core", "config", "SlimVML"];
+
+/// Place les fichiers d'un mod BepInEx comme le font r2modman et l'application de Thunderstore, avec lesquels
+/// les auteurs testent leurs mods : chaque mod a son dossier, et un dossier inconnu est aplati.
+pub fn bepinex_layout(names: &[String], mod_dir: &str) -> Vec<(usize, PathBuf, Target)> {
+    let mut out = vec![];
+    for (i, name) in names.iter().enumerate() {
+        let parts: Vec<&str> = name.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").collect();
+        let Some((file, dirs)) = parts.split_last() else { continue };
+        if name.ends_with(['/', '\\']) || dirs.contains(&"__MACOSX") {
+            continue;
+        }
+        let known = dirs.iter().enumerate().find_map(|(at, d)| ROUTES.into_iter().find(|r| r.eq_ignore_ascii_case(d)).map(|r| (at, r)));
+        let mut dest = PathBuf::from("BepInEx");
+        let target = match known {
+            Some((at, "config")) => {
+                dest.push("config");
+                dest.extend(&dirs[at + 1..]);
+                Target::Config
+            }
+            Some((at, route)) => {
+                dest.extend([route, mod_dir]);
+                dest.extend(&dirs[at + 1..]);
+                Target::Owned
+            }
+            None => {
+                dest.extend([if file.to_lowercase().ends_with(".mm.dll") { "monomod" } else { "plugins" }, mod_dir]);
+                Target::Owned
+            }
+        };
+        dest.push(file);
+        out.push((i, dest, target));
+    }
+    out
+}
+
+/// Décide où va chaque fichier d'une archive de mod MelonLoader. Les auteurs n'ont pas tous la même arborescence.
 pub fn layout(names: &[String], backend: Backend) -> Result<Vec<(usize, PathBuf, Target)>, String> {
     let is_dll = |n: &str| n.to_lowercase().ends_with(".dll");
     let dlls: Vec<&String> = names.iter().filter(|n| is_dll(n)).collect();
@@ -314,24 +432,54 @@ mod tests {
         assert_eq!(paths(&["AutoRestockMono.dll"], Backend::Il2cpp), ["Mods/AutoRestockMono.dll"]);
     }
 
-    fn package(name: &str, categories: &[&str]) -> Package {
-        serde_json::from_value(serde_json::json!({
+    fn package(name: &str, categories: &[&str], deps: &[&str]) -> Package {
+        let raw: RawPackage = serde_json::from_value(serde_json::json!({
             "name": name, "full_name": format!("A-{name}"), "owner": "A", "package_url": "", "date_updated": "",
             "categories": categories,
-            "versions": [{ "version_number": "1.0.0", "download_url": "", "downloads": 1 }],
+            "versions": [{ "version_number": "1.0.0", "downloads": 1, "dependencies": deps }, { "version_number": "0.9.0", "downloads": 2 }],
         }))
-        .unwrap()
+        .unwrap();
+        raw.compact().unwrap()
     }
 
     #[test]
     fn recherche() {
-        let list = [package("S1API_Forked", &["Mono", "IL2CPP"]), package("Vieux_Mod", &["Mono"]), package("r2modman", &[])];
+        let list = [package("S1API_Forked", &["Mono", "IL2CPP"], &[]), package("Vieux_Mod", &["Mono"], &[]), package("MelonLoader", &[], &[])];
         let keys = |q: &str| -> Vec<String> {
-            search(&list, q, Sort::Relevance, 0, 10, Backend::Il2cpp).items.into_iter().map(|i| i.key).collect()
+            search(&list, q, Sort::Relevance, 0, 10, Loader::MelonLoader, Backend::Il2cpp).items.into_iter().map(|i| i.key).collect()
         };
         assert_eq!(keys("s1api_forked"), ["A-S1API_Forked"]);
         assert_eq!(keys("vieux"), ["A-Vieux_Mod"]);
-        assert!(!keys("").contains(&"A-Vieux_Mod".to_string()));
+        assert_eq!(keys(""), ["A-S1API_Forked"]);
+        assert_eq!(list[0].downloads, 3);
+    }
+
+    #[test]
+    fn chaque_environnement_a_les_mods_de_son_chargeur() {
+        let bep = package("A", &[], &["bbepis-BepInExPack-5.4.2100"]);
+        let melon = package("B", &[], &["LavaGang-MelonLoader-0.7.0"]);
+        let both = package("C", &[], &["LavaGang-MelonLoader-0.7.0", "BepInEx-BepInExPack_PEAK-5.4.0"]);
+        assert_eq!(bep.other_loader(Loader::BepInEx), None);
+        assert_eq!(bep.other_loader(Loader::MelonLoader), Some(Loader::BepInEx));
+        assert_eq!(melon.other_loader(Loader::BepInEx), Some(Loader::MelonLoader));
+        assert_eq!((both.other_loader(Loader::BepInEx), both.other_loader(Loader::MelonLoader)), (None, None));
+        assert_eq!(loader_of("BepInEx-BepInEx_ConfigurationManager"), None);
+        // Seuls les chargeurs gardent la liste de leurs versions.
+        assert!(bep.versions.is_empty());
+        assert_eq!(package("BepInExPack_Valheim", &[], &[]).versions, ["1.0.0", "0.9.0"]);
+    }
+
+    #[test]
+    fn fichiers_bepinex() {
+        let place = |names: &[&str]| -> Vec<String> {
+            let names: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+            bepinex_layout(&names, "Moi-Mod").into_iter().map(|(_, p, _)| p.to_string_lossy().replace('\\', "/")).collect()
+        };
+        assert_eq!(place(&["icon.png", "Mod.dll"]), ["BepInEx/plugins/Moi-Mod/icon.png", "BepInEx/plugins/Moi-Mod/Mod.dll"]);
+        assert_eq!(place(&["BepInEx/plugins/Mod/Mod.dll", "BepInEx/Patchers/P.dll"]), ["BepInEx/plugins/Moi-Mod/Mod/Mod.dll", "BepInEx/patchers/Moi-Mod/P.dll"]);
+        assert_eq!(place(&["plugins\\a\\b.txt", "GraphicsAPI/GraphicsAPI.dll"]), ["BepInEx/plugins/Moi-Mod/a/b.txt", "BepInEx/plugins/Moi-Mod/GraphicsAPI.dll"]);
+        assert_eq!(place(&["Hook.mm.dll", "BepInEx/config/x/a.cfg"]), ["BepInEx/monomod/Moi-Mod/Hook.mm.dll", "BepInEx/config/x/a.cfg"]);
+        assert_eq!(bepinex_layout(&["config/a.cfg".into()], "M")[0].2, Target::Config);
     }
 
     #[test]

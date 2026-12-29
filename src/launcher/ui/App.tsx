@@ -1,25 +1,29 @@
 import { listen } from '@tauri-apps/api/event'
 import { X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { api, type AppState, type Game, type Instance, type Progress } from './api'
+import { api, GAMES, type AppState, type Game, type Instance, type Progress } from './api'
 import { CreateDialog } from './components/CreateDialog'
 import { Home, type HomeSection } from './components/Home'
 import { InstancePage } from './components/InstancePage'
 import { Rail } from './components/Rail'
+import { UpdateDialog } from './components/UpdateDialog'
+import { defaultMenu, type OpenInstance } from './menu'
 
 type Toast = { id: number; text: string; error: boolean }
 let toastId = 0
+const UPDATE_EVERY = 5 * 60 * 1000
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [fatal, setFatal] = useState('')
-  const [current, setCurrent] = useState<string | null>(null)
+  const [current, setCurrent] = useState<{ id: string; tab?: 'catalog' | 'settings' } | null>(null)
   const [section, setSection] = useState<HomeSection>('environments')
   const [creating, setCreating] = useState<{ game?: Game } | null>(null)
   const [starting, setStarting] = useState<string | null>(null)
   const [tasks, setTasks] = useState<Record<string, Progress | undefined>>({})
   const [toasts, setToasts] = useState<Toast[]>([])
   const [release, setRelease] = useState<string | null>(null)
+  const [skipped, setSkipped] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -41,26 +45,50 @@ export function App() {
 
   useEffect(() => {
     refresh()
-    api.newerRelease().then(setRelease).catch(() => {})
+    // Hors ligne, la vérification échoue en silence et reprend au passage suivant.
+    const check = () => api.newerRelease().then(setRelease).catch(() => {})
+    check()
+    const timer = setInterval(check, UPDATE_EVERY)
     const stops = [
       // Seules les tâches connues sont suivies : un message tardif ne relance pas une tâche finie.
       listen<Progress>('progress', ({ payload }) => setTasks((all) => (all[payload.task] || payload.task === 'create' ? { ...all, [payload.task]: payload } : all))),
       listen('game-closed', refresh),
     ]
-    return () => stops.forEach((s) => void s.then((f) => f()))
+    return () => {
+      clearInterval(timer)
+      stops.forEach((s) => void s.then((f) => f()))
+    }
   }, [refresh])
+
+  useEffect(() => {
+    window.addEventListener('contextmenu', defaultMenu)
+    return () => window.removeEventListener('contextmenu', defaultMenu)
+  }, [])
+
+  const openInstance: OpenInstance = (id, tab) => setCurrent({ id, tab })
 
   async function play(i: Instance) {
     setStarting(i.id)
     try {
       await api.play(i.id)
       if (i.game === 'minecraft') notify(`Le launcher officiel s'ouvre sur « ${i.name} » : clique sur Jouer. S'il était déjà ouvert, redémarre-le.`)
-      else notify('Schedule I démarre. Le premier lancement prend une à deux minutes de plus.')
+      else notify(`${GAMES[i.game].name} démarre. ${i.loader === 'melonloader' ? 'Le premier lancement prend une à deux minutes de plus.' : 'Le premier lancement est un peu plus long.'}`)
     } catch (e) {
       notify(String(e), true)
     }
     await refresh()
     setStarting(null)
+  }
+
+  async function checkUpdate() {
+    try {
+      const found = await api.newerRelease()
+      setRelease(found)
+      setSkipped(null)
+      if (!found) notify('Tu as la dernière version.')
+    } catch (e) {
+      notify(String(e), true)
+    }
   }
 
   function create(game?: Game) {
@@ -70,15 +98,16 @@ export function App() {
 
   if (fatal) return <p role="alert" className="grid h-full place-content-center p-8 text-center">Mz Launcher n'a pas pu lire ses données. {fatal}</p>
   if (!state) return null
-  const instance = state.instances.find((i) => i.id === current)
+  const instance = state.instances.find((i) => i.id === current?.id)
+  const actions = { state, starting, onOpen: openInstance, onPlay: play, notify }
 
   return (
     <div className="grid h-full grid-cols-[57px_188px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
-      <Rail instances={state.instances} running={state.running} current={instance?.id ?? null} onHome={() => setCurrent(null)} onOpen={setCurrent} onCreate={() => create()} />
+      <Rail actions={actions} current={instance} onHome={() => setCurrent(null)} onCreate={create} onCheckUpdate={checkUpdate} />
       {instance ? (
-        <InstancePage key={instance.id} initial={instance} state={state} starting={starting === instance.id} tasks={tasks} setTask={setTask} notify={notify} refresh={refresh} onPlay={play} onDeleted={() => setCurrent(null)} />
+        <InstancePage key={`${instance.id}/${current?.tab ?? ''}`} initial={instance} initialTab={current?.tab} state={state} starting={starting === instance.id} tasks={tasks} setTask={setTask} notify={notify} refresh={refresh} onPlay={play} onDeleted={() => setCurrent(null)} />
       ) : (
-        <Home state={state} section={section} starting={starting} release={release} onSection={setSection} onOpen={setCurrent} onCreate={create} onPlay={play} refresh={refresh} />
+        <Home actions={actions} section={section} onSection={setSection} onCreate={create} refresh={refresh} />
       )}
 
       {creating && (
@@ -95,9 +124,14 @@ export function App() {
           onCreated={async (i) => {
             await refresh()
             setCreating(null)
-            setCurrent(i.id)
+            openInstance(i.id)
+            if (i.loader === 'fabric' && !i.mods.length) notify("L'environnement est prêt, mais Fabric API n'a pas pu être installée. Ajoute-la depuis le catalogue.", true)
           }}
         />
+      )}
+
+      {release && release !== skipped && (
+        <UpdateDialog version={release} current={state.version} playing={state.running.length > 0} progress={tasks.update} setTask={setTask} onSkip={() => setSkipped(release)} />
       )}
 
       <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 flex-col gap-2">

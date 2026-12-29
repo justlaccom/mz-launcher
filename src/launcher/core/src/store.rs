@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::files::{safe_name, write_atomic};
-use crate::model::{Instance, Settings};
+use crate::model::{Game, Instance, Settings};
 
 /// Stockage local : un dossier par environnement, décrit par son `instance.json`.
 #[derive(Clone)]
@@ -49,10 +49,31 @@ impl Store {
     }
 
     pub fn settings(&self) -> Settings {
-        fs::read(self.root.join("settings.json")).ok().and_then(|r| serde_json::from_slice(&r).ok()).unwrap_or_default()
+        let raw = fs::read(self.root.join("settings.json")).ok();
+        let mut settings: Settings = raw.and_then(|r| serde_json::from_slice(&r).ok()).unwrap_or_default();
+        if let Some(dir) = settings.schedule_dir.take() {
+            settings.game_dirs.entry(Game::Schedule1).or_insert(dir);
+        }
+        settings
     }
 
     pub fn save_settings(&self, settings: &Settings) -> Result<()> {
         write_atomic(&self.root.join("settings.json"), &serde_json::to_vec_pretty(settings)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reprend_le_dossier_choisi_dans_une_ancienne_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().to_path_buf());
+        fs::write(tmp.path().join("settings.json"), r#"{ "schedule_dir": "D:/Jeux/Schedule I" }"#).unwrap();
+        let settings = store.settings();
+        assert_eq!(settings.game_dirs[&Game::Schedule1], "D:/Jeux/Schedule I");
+        store.save_settings(&settings).unwrap();
+        assert_eq!(store.settings().game_dirs, settings.game_dirs);
     }
 }

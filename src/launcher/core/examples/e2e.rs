@@ -1,12 +1,12 @@
 //! Vérification de bout en bout contre les vrais catalogues.
 //! Usage : e2e <dossier de travail vide> <scénario>
-//! Scénarios : schedule, fabric, quilt, neoforge, forge:<version de Minecraft>
+//! Scénarios : schedule, lethalcompany, repo, peak, valheim, contentwarning (avec un faux dossier de jeu), fabric, quilt, neoforge, forge:<version de Minecraft>
 
 use std::path::PathBuf;
 
 use anyhow::{bail, ensure, Context, Result};
 use mz_core::model::*;
-use mz_core::Launcher;
+use mz_core::{unity, Launcher};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -23,6 +23,11 @@ async fn main() -> Result<()> {
     let (name, game_version) = scenario.split_once(':').unwrap_or((&scenario, ""));
     let (game, loader) = match name {
         "schedule" => (Game::Schedule1, Loader::MelonLoader),
+        "lethalcompany" => (Game::LethalCompany, Loader::BepInEx),
+        "repo" => (Game::Repo, Loader::BepInEx),
+        "peak" => (Game::Peak, Loader::BepInEx),
+        "valheim" => (Game::Valheim, Loader::BepInEx),
+        "contentwarning" => (Game::ContentWarning, Loader::BepInEx),
         "fabric" => (Game::Minecraft, Loader::Fabric),
         "quilt" => (Game::Minecraft, Loader::Quilt),
         "neoforge" => (Game::Minecraft, Loader::NeoForge),
@@ -37,6 +42,15 @@ async fn main() -> Result<()> {
             version = all[0].clone();
         }
     }
+    if let Some(def) = unity::game(game) {
+        // Un faux dossier de jeu suffit : on vérifie l'installation, pas le lancement.
+        let dir = root.join("steam");
+        let data = dir.join(format!("{}_Data", def.exe.trim_end_matches(".exe")));
+        std::fs::create_dir_all(data)?;
+        std::fs::write(dir.join(def.exe), b"")?;
+        l.set_game_dir(game, Some(dir))?;
+        println!("{} versions de {}", l.loader_versions(game).await?.len(), loader.name());
+    }
     let new = NewInstance { name: format!("Test {scenario}"), game, loader, game_version: version, loader_version: String::new() };
     let inst = l.create(new, &on).await?;
     println!("créé : {} {} {:?}", inst.game_version, inst.loader_version, inst.version_id);
@@ -45,24 +59,44 @@ async fn main() -> Result<()> {
         ensure!(std::fs::read_to_string(mc.join("launcher_profiles.json"))?.contains(&inst.id), "profil absent");
     }
 
-    let queries: &[&str] = if game == Game::Schedule1 { &["S1API_Forked", "CustomStack", "SimpleMinimap"] } else { &["mod menu", "jei"] };
+    if loader == Loader::Fabric {
+        ensure!(inst.mods.len() == 1 && inst.mods[0].name == "Fabric API" && !inst.mods[0].auto, "Fabric API absente");
+    }
+
+    // Les mods les plus téléchargés, une recherche par nom, et un pack pour les jeux BepInEx.
+    let mut keys: Vec<String> =
+        l.search(&inst.id, "", Kind::Mod, Sort::Downloads, 0).await?.items.into_iter().take(5).map(|i| i.key).collect();
+    let queries: &[&str] = match loader {
+        Loader::MelonLoader => &["S1API_Forked", "CustomStack"],
+        Loader::BepInEx => &["modpack"],
+        _ => &["mod menu", "jei"],
+    };
     for q in queries {
         let page = l.search(&inst.id, q, Kind::Mod, Sort::Relevance, 0).await?;
-        let Some(first) = page.items.first() else {
-            println!("« {q} » : aucun résultat");
-            continue;
-        };
-        match l.install(&inst.id, &first.key, Kind::Mod, &|_| {}).await {
-            Ok(done) => println!("« {q} » ({} résultats) : {done:?}", page.total),
-            Err(e) => println!("« {q} » : {e:#}"),
+        println!("« {q} » : {} résultats", page.total);
+        keys.extend(page.items.first().map(|i| i.key.clone()));
+    }
+    for key in keys {
+        let start = std::time::Instant::now();
+        match l.install(&inst.id, &key, Kind::Mod, &|_| {}).await {
+            Ok(done) => println!("+ {key} : {} installés en {} s, absents {:?}", done.names.len(), start.elapsed().as_secs(), done.missing),
+            Err(e) => println!("! {key} : {e:#}"),
         }
     }
     let state = l.open(&inst.id).await?;
     for m in &state.mods {
-        println!("  {} {} auto={} {:?}", m.name, m.version, m.auto, m.files);
+        println!("  {} {} auto={} {} fichiers, {:?}", m.name, m.version, m.auto, m.files.len(), m.files.iter().find(|f| f.ends_with(".dll") || f.ends_with(".jar")));
     }
     println!("mises à jour : {}", l.updates(&inst.id).await?.len());
     println!("dossier : {}", l.store().game_dir(&inst.id).display());
+
+    let mods = l.store().game_dir(&inst.id).join(if loader == Loader::BepInEx { "BepInEx/plugins" } else if loader == Loader::MelonLoader { "Mods" } else { "mods" });
+    while let Some(m) = l.open(&inst.id).await?.mods.first() {
+        l.set_enabled(&inst.id, &m.key, false).await?;
+        l.remove(&inst.id, &m.key).await?;
+    }
+    ensure!(std::fs::read_dir(&mods)?.next().is_none(), "des fichiers restent dans {}", mods.display());
+    l.delete(&inst.id).await?;
     println!("OK {scenario}");
     Ok(())
 }

@@ -8,10 +8,11 @@ pub mod minecraft;
 pub mod model;
 pub mod modrinth;
 pub mod net;
-pub mod schedule;
 pub mod steam;
 pub mod store;
 pub mod thunderstore;
+pub mod unity;
+pub mod update;
 
 mod launcher;
 

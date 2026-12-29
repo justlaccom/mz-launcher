@@ -48,7 +48,7 @@ pub async fn game_versions(net: &Net, loader: Loader) -> Result<Vec<String>> {
             let list: Promos = net.json(FORGE).await?;
             list.promos.keys().filter_map(|k| k.rsplit_once('-').map(|(v, _)| v.to_owned())).collect()
         }
-        Loader::MelonLoader => bail!("MelonLoader ne concerne pas Minecraft"),
+        Loader::MelonLoader | Loader::BepInEx => bail!("{} ne concerne pas Minecraft", loader.name()),
     };
     let mut out: Vec<String> = releases.into_iter().map(|v| v.id).filter(|id| supported.contains(id)).collect();
     if loader == Loader::Forge {
@@ -77,13 +77,21 @@ fn neoforge_game(version: &str) -> Option<String> {
 
 /// Version conseillée du chargeur pour cette version du jeu.
 pub async fn recommended(net: &Net, loader: Loader, game: &str) -> Result<String> {
-    let none = || format!("{} n'est pas disponible pour Minecraft {game}", loader.slug());
+    let none = || format!("{} n'est pas disponible pour Minecraft {game}", loader.name());
     match loader {
         Loader::Fabric | Loader::Quilt => {
             let base = if loader == Loader::Fabric { FABRIC } else { QUILT };
             let list: Vec<Value> = net.json(&format!("{base}/versions/loader/{game}")).await?;
             let versions: Vec<&str> = list.iter().filter_map(|v| v["loader"]["version"].as_str()).collect();
-            newest(&versions).with_context(none)
+            // Quilt annonce parfois une version avant d'en publier le profil : on prend la plus récente qui en a un.
+            let mut failure = None;
+            for v in by_preference(&versions).into_iter().take(3) {
+                match net.json::<Value>(&format!("{base}/versions/loader/{game}/{v}/profile/json")).await {
+                    Ok(_) => return Ok(v.to_owned()),
+                    Err(e) => failure = failure.or(Some(e)),
+                }
+            }
+            Err(failure.unwrap_or_else(|| anyhow::anyhow!(none())))
         }
         Loader::NeoForge => {
             let list: NeoVersions = net.json(NEOFORGE).await?;
@@ -97,15 +105,17 @@ pub async fn recommended(net: &Net, loader: Loader, game: &str) -> Result<String
             let get = |channel: &str| list.promos.get(&format!("{game}-{channel}")).cloned();
             get("recommended").or_else(|| get("latest")).with_context(none)
         }
-        Loader::MelonLoader => bail!("MelonLoader ne concerne pas Minecraft"),
+        Loader::MelonLoader | Loader::BepInEx => bail!("{} ne concerne pas Minecraft", loader.name()),
     }
 }
 
-/// Version stable la plus élevée, ou à défaut la version d'essai la plus élevée.
+/// Les versions stables d'abord, de la plus élevée à la plus basse, puis les versions d'essai.
 /// L'API de Quilt ne trie pas ses réponses : on ne peut pas se fier à leur ordre.
-fn newest(versions: &[&str]) -> Option<String> {
+fn by_preference<'a>(versions: &[&'a str]) -> Vec<&'a str> {
     let numbers = |v: &str| -> Vec<u32> { v.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect() };
-    versions.iter().max_by_key(|v| (!v.contains('-'), numbers(v))).map(|v| v.to_string())
+    let mut sorted = versions.to_vec();
+    sorted.sort_by_key(|v| std::cmp::Reverse((!v.contains('-'), numbers(v))));
+    sorted
 }
 
 /// Installe le chargeur dans le dossier de Minecraft et renvoie l'identifiant de version à lancer.
@@ -120,7 +130,7 @@ pub async fn install(
 ) -> Result<String> {
     match loader {
         Loader::Fabric | Loader::Quilt => {
-            step(on, format!("Installation de {}", loader.slug()));
+            step(on, format!("Installation de {}", loader.name()));
             let base = if loader == Loader::Fabric { FABRIC } else { QUILT };
             let profile: Value = net.json(&format!("{base}/versions/loader/{game}/{version}/profile/json")).await?;
             let id = profile["id"].as_str().context("Profil de chargeur invalide")?.to_owned();
@@ -142,7 +152,7 @@ pub async fn install(
             let url = format!("https://maven.minecraftforge.net/net/minecraftforge/forge/{full}/forge-{full}-installer.jar");
             run_installer(net, root, mc_dir, "Forge", &url, game, on).await
         }
-        Loader::MelonLoader => bail!("MelonLoader ne concerne pas Minecraft"),
+        Loader::MelonLoader | Loader::BepInEx => bail!("{} ne concerne pas Minecraft", loader.name()),
     }
 }
 
@@ -206,13 +216,16 @@ fn installed_version(target: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{neoforge_game, newest};
+    use super::{by_preference, neoforge_game};
 
     #[test]
     fn version_la_plus_recente_meme_dans_le_desordre() {
-        assert_eq!(newest(&["0.20.0-beta.9", "0.24.0", "0.9.1", "0.30.0", "0.31.0-beta.10"]).as_deref(), Some("0.30.0"));
-        assert_eq!(newest(&["0.31.0-beta.9", "0.31.0-beta.10"]).as_deref(), Some("0.31.0-beta.10"));
-        assert_eq!(newest(&[]), None);
+        assert_eq!(
+            by_preference(&["0.20.0-beta.9", "0.24.0", "0.9.1", "0.30.0", "0.31.0-beta.10"]),
+            ["0.30.0", "0.24.0", "0.9.1", "0.31.0-beta.10", "0.20.0-beta.9"]
+        );
+        assert_eq!(by_preference(&["0.31.0-beta.9", "0.31.0-beta.10"]), ["0.31.0-beta.10", "0.31.0-beta.9"]);
+        assert!(by_preference(&[]).is_empty());
     }
 
     #[test]

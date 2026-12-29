@@ -1,7 +1,7 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex as StdMutex;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
@@ -12,16 +12,20 @@ use crate::files::{remove_tree, safe_name, safe_rel, with_disabled};
 use crate::model::*;
 use crate::net::{Checksum, Net};
 use crate::store::Store;
-use crate::thunderstore::{Catalog, Target, MELONLOADER};
-use crate::{loaders, minecraft, modrinth, schedule, steam, thunderstore};
+use crate::thunderstore::{Catalog, Target};
+use crate::unity::{self, UnityGame};
+use crate::{loaders, minecraft, modrinth, steam, thunderstore, update};
 
 const PAGE: usize = 30;
+
+type CatalogSlot = Arc<Mutex<Option<(Instant, Catalog)>>>;
 
 pub struct Launcher {
     store: Store,
     net: Net,
     minecraft_dir: PathBuf,
-    catalog: Mutex<Option<(Instant, Catalog)>>,
+    /// Un catalogue par jeu, chacun avec son verrou : charger celui d'un jeu ne bloque pas les autres.
+    catalogs: StdMutex<HashMap<&'static str, CatalogSlot>>,
     /// Une seule modification à la fois : deux installations simultanées ne s'écrasent pas.
     writing: Mutex<()>,
     running: StdMutex<HashSet<String>>,
@@ -33,7 +37,7 @@ impl Launcher {
             store: Store::new(root),
             net: Net::new()?,
             minecraft_dir,
-            catalog: Mutex::new(None),
+            catalogs: StdMutex::new(HashMap::new()),
             writing: Mutex::new(()),
             running: StdMutex::new(HashSet::new()),
         })
@@ -48,38 +52,46 @@ impl Launcher {
 
     // ---- Jeux ----
 
-    pub fn schedule_dir(&self) -> Option<PathBuf> {
-        let chosen = self.store.settings().schedule_dir.map(PathBuf::from).filter(|d| schedule::is_game_dir(d));
-        chosen.or_else(|| steam::find_game(schedule::APP_ID)).filter(|d| schedule::is_game_dir(d))
+    /// Dossier du jeu : celui choisi à la main s'il est toujours bon, sinon celui de Steam.
+    pub fn game_dir(&self, game: Game) -> Option<PathBuf> {
+        let def = unity::game(game)?;
+        let chosen = self.store.settings().game_dirs.remove(&game).map(PathBuf::from).filter(|d| def.is_dir(d));
+        chosen.or_else(|| steam::find_game(def.app_id)).filter(|d| def.is_dir(d))
     }
 
-    pub fn set_schedule_dir(&self, dir: Option<PathBuf>) -> Result<()> {
-        if let Some(d) = &dir {
-            if !schedule::is_game_dir(d) {
-                bail!("« {} » n'est pas dans ce dossier. Choisis celui qui contient le jeu.", schedule::EXE);
-            }
-        }
+    /// Dossiers de tous les jeux Steam trouvés sur ce PC.
+    pub fn game_dirs(&self) -> BTreeMap<Game, PathBuf> {
+        unity::GAMES.into_iter().filter_map(|g| Some((g, self.game_dir(g)?))).collect()
+    }
+
+    pub fn set_game_dir(&self, game: Game, dir: Option<PathBuf>) -> Result<()> {
+        let def = steam_game(game)?;
         let mut settings = self.store.settings();
-        settings.schedule_dir = dir.map(|d| d.to_string_lossy().into_owned());
+        match dir {
+            Some(d) if !def.is_dir(&d) => bail!("« {} » n'est pas dans ce dossier. Choisis celui qui contient le jeu.", def.exe),
+            Some(d) => settings.game_dirs.insert(game, d.to_string_lossy().into_owned()),
+            None => settings.game_dirs.remove(&game),
+        };
         self.store.save_settings(&settings)
     }
 
-    pub async fn catalog(&self) -> Result<Catalog> {
-        let mut slot = self.catalog.lock().await;
+    async fn catalog(&self, game: &UnityGame) -> Result<Catalog> {
+        let slot = self.catalogs.lock().unwrap().entry(game.community).or_default().clone();
+        let mut slot = slot.lock().await;
         if let Some((at, list)) = slot.as_ref() {
-            if at.elapsed() < Duration::from_secs(3600) {
+            if at.elapsed() < Duration::from_secs(3 * 3600) {
                 return Ok(list.clone());
             }
         }
-        let list = thunderstore::catalog(&self.net, &self.store.cache()).await?;
+        let list = thunderstore::catalog(&self.net, &self.store.cache(), game.community).await?;
         *slot = Some((Instant::now(), list.clone()));
         Ok(list)
     }
 
-    pub async fn melonloader_versions(&self) -> Result<Vec<String>> {
-        let catalog = self.catalog().await?;
-        let package = thunderstore::find(&catalog, MELONLOADER).context("MelonLoader est absent du catalogue")?;
-        Ok(package.versions.iter().map(|v| v.version_number.clone()).collect())
+    /// Versions du chargeur d'un jeu Steam, de la plus récente à la plus ancienne.
+    pub async fn loader_versions(&self, game: Game) -> Result<Vec<String>> {
+        let game = steam_game(game)?;
+        Ok(loader_package(&*self.catalog(game).await?, game)?.versions.clone())
     }
 
     pub async fn minecraft_versions(&self, loader: Loader) -> Result<Vec<String>> {
@@ -107,43 +119,50 @@ impl Launcher {
             last_played: None,
             mods: vec![],
         };
-        let result = match new.game {
-            Game::Schedule1 => self.prepare_schedule(&mut inst, on).await,
-            Game::Minecraft => self.prepare_minecraft(&mut inst, on).await,
+        let result = match unity::game(new.game) {
+            Some(game) => self.prepare_steam(&mut inst, game, on).await,
+            None => self.prepare_minecraft(&mut inst, on).await,
         };
         if let Err(e) = result.and_then(|_| self.store.save(&inst)) {
             let _ = remove_tree(&self.store.instance_dir(&inst.id));
             return Err(e);
         }
+        if inst.loader == Loader::Fabric {
+            // Un échec ici (pas de Fabric API pour cette version, coupure) laisse un environnement utilisable, sans elle.
+            let _ = self.install_modrinth(&mut inst, modrinth::FABRIC_API, Kind::Mod, on).await;
+        }
         Ok(inst)
     }
 
-    async fn prepare_schedule(&self, inst: &mut Instance, on: OnProgress<'_>) -> Result<()> {
-        if inst.loader != Loader::MelonLoader {
-            bail!("Schedule I utilise MelonLoader");
+    async fn prepare_steam(&self, inst: &mut Instance, game: &UnityGame, on: OnProgress<'_>) -> Result<()> {
+        let (loader, name) = (game.loader, game.loader.name());
+        if inst.loader != loader {
+            bail!("{} utilise {name}", game.name);
         }
-        let steam_game = self.schedule_dir().context("Schedule I est introuvable. Installe-le avec Steam ou indique son dossier dans les réglages.")?;
+        let steam_dir = self
+            .game_dir(inst.game)
+            .with_context(|| format!("{} est introuvable. Installe-le avec Steam ou indique son dossier dans « Jeux ».", game.name))?;
         step(on, "Préparation du jeu");
-        let game = self.store.game_dir(&inst.id);
-        schedule::mirror(&steam_game, &game)?;
-        inst.backend = Some(schedule::backend(&game));
+        let dir = self.store.game_dir(&inst.id);
+        game.mirror(&steam_dir, &dir)?;
+        inst.backend = Some(unity::backend(&dir));
 
-        let catalog = self.catalog().await?;
-        let package = thunderstore::find(&catalog, MELONLOADER).context("MelonLoader est absent du catalogue")?;
-        let version = if inst.loader_version.is_empty() {
-            package.latest()
-        } else {
-            package.versions.iter().find(|v| v.version_number == inst.loader_version).context("Cette version de MelonLoader n'existe pas")?
-        };
-        inst.loader_version = version.version_number.clone();
-        let archive = self.store.cache().join(format!("melonloader-{}.zip", safe_name(&inst.loader_version)?));
-        if !archive.is_file() {
-            self.net.download(&version.download_url, &archive, &Checksum::None, "MelonLoader", on).await?;
+        step(on, "Lecture du catalogue");
+        let catalog = self.catalog(game).await?;
+        let package = loader_package(&catalog, game)?;
+        if inst.loader_version.is_empty() {
+            inst.loader_version = package.latest.version_number.clone();
+        } else if !package.versions.contains(&inst.loader_version) {
+            bail!("Cette version de {name} n'existe pas");
         }
-        step(on, "Installation de MelonLoader");
+        let archive = self.store.cache().join(format!("{}-{}.zip", game.package, safe_name(&inst.loader_version)?));
+        if !archive.is_file() {
+            self.net.download(&package.download_url(&inst.loader_version), &archive, &Checksum::None, name, on).await?;
+        }
+        step(on, format!("Installation de {name}"));
         let installed = tokio::task::spawn_blocking({
             let archive = archive.clone();
-            move || schedule::install_melonloader(&archive, &game)
+            move || unity::install_loader(loader, &archive, &dir)
         })
         .await?;
         if installed.is_err() {
@@ -220,9 +239,10 @@ impl Launcher {
         let mut changed = inst.mods.len() != before;
 
         let known: HashSet<String> = inst.mods.iter().flat_map(|m| &m.files).map(|f| f.to_lowercase()).collect();
-        let folders: &[(&str, &str, Kind)] = match inst.game {
-            Game::Schedule1 => &[("Mods", ".dll", Kind::Mod), ("Plugins", ".dll", Kind::Mod)],
-            Game::Minecraft => &[
+        let folders: &[(&str, &str, Kind)] = match inst.loader {
+            Loader::MelonLoader => &[("Mods", ".dll", Kind::Mod), ("Plugins", ".dll", Kind::Mod)],
+            Loader::BepInEx => &[("BepInEx/plugins", ".dll", Kind::Mod)],
+            _ => &[
                 ("mods", ".jar", Kind::Mod),
                 ("resourcepacks", ".zip", Kind::ResourcePack),
                 ("shaderpacks", ".zip", Kind::Shader),
@@ -248,58 +268,86 @@ impl Launcher {
 
     pub async fn search(&self, id: &str, query: &str, kind: Kind, sort: Sort, offset: usize) -> Result<SearchPage> {
         let inst = self.store.load(id)?;
-        match inst.game {
-            Game::Schedule1 => {
-                let catalog = self.catalog().await?;
+        match unity::game(inst.game) {
+            Some(game) => {
+                let catalog = self.catalog(game).await?;
                 let backend = inst.backend.unwrap_or(Backend::Il2cpp);
-                Ok(thunderstore::search(&catalog, query, sort, offset, PAGE, backend))
+                Ok(thunderstore::search(&catalog, query, sort, offset, PAGE, inst.loader, backend))
             }
-            Game::Minecraft => modrinth::search(&self.net, &inst, kind, query, sort, offset, PAGE).await,
+            None => modrinth::search(&self.net, &inst, kind, query, sort, offset, PAGE).await,
         }
     }
 
-    /// Installe ou met à jour un mod et ses dépendances. Renvoie les noms de ce qui a été installé.
-    pub async fn install(&self, id: &str, key: &str, kind: Kind, on: OnProgress<'_>) -> Result<Vec<String>> {
+    /// Installe ou met à jour un mod et ses dépendances.
+    pub async fn install(&self, id: &str, key: &str, kind: Kind, on: OnProgress<'_>) -> Result<Installed> {
         let _guard = self.writing.lock().await;
         self.ensure_stopped(id)?;
         let mut inst = self.store.load(id)?;
         step(on, "Recherche des dépendances");
         match inst.game {
-            Game::Schedule1 => self.install_thunderstore(&mut inst, key, on).await,
-            Game::Minecraft => self.install_modrinth(&mut inst, key, kind, on).await,
+            Game::Minecraft => Ok(Installed { names: self.install_modrinth(&mut inst, key, kind, on).await?, missing: vec![] }),
+            _ => self.install_thunderstore(&mut inst, key, on).await,
         }
     }
 
-    async fn install_thunderstore(&self, inst: &mut Instance, key: &str, on: OnProgress<'_>) -> Result<Vec<String>> {
-        let catalog = self.catalog().await?;
+    async fn install_thunderstore(&self, inst: &mut Instance, key: &str, on: OnProgress<'_>) -> Result<Installed> {
+        let game = steam_game(inst.game)?;
+        let catalog = self.catalog(game).await?;
         let backend = inst.backend.unwrap_or(Backend::Il2cpp);
         let mut plan: Vec<&thunderstore::Package> = vec![];
-        let mut queue = vec![key.to_owned()];
-        while let Some(next) = queue.pop() {
+        // Un pack de mods est composé avec des versions précises : on les respecte.
+        let mut pinned: HashMap<String, String> = HashMap::new();
+        let mut missing = vec![];
+        let mut queue = vec![(key.to_owned(), false)];
+        while let Some((next, from_pack)) = queue.pop() {
             let main = plan.is_empty();
             if plan.iter().any(|p| p.full_name == next) || (!main && inst.mods.iter().any(|m| m.key == next)) {
                 continue;
             }
             let Some(package) = thunderstore::find(&catalog, &next) else {
-                bail!("« {next} » est nécessaire mais absent du catalogue Schedule I de Thunderstore");
+                // Thunderstore retire des mods du catalogue, parfois pour des raisons de sécurité : ils ne sont jamais
+                // installés. Un pack reste utilisable sans eux, un mod qui en dépend directement ne l'est pas.
+                if from_pack {
+                    missing.push(next);
+                    continue;
+                }
+                bail!("« {next} » est nécessaire, mais Thunderstore ne le propose pas pour {}", game.name);
             };
+            if let Some(other) = package.other_loader(inst.loader) {
+                bail!("« {} » demande {}, alors que cet environnement utilise {}.", package.title(), other.name(), inst.loader.name());
+            }
             // Certains mods déclarent les deux variantes d'une bibliothèque ; une seule sert ici.
             if !main && package.other_backend(backend) {
                 continue;
             }
             plan.push(package);
-            queue.extend(package.latest().dependencies.iter().map(|d| thunderstore::dep_key(d).to_owned()).filter(|d| d != MELONLOADER));
+            for dep in &package.latest.dependencies {
+                let dep_key = thunderstore::dep_key(dep);
+                if thunderstore::loader_of(dep_key).is_some() {
+                    continue;
+                }
+                if package.is_modpack() {
+                    let version = dep[dep_key.len()..].trim_start_matches('-');
+                    pinned.entry(dep_key.to_owned()).or_insert_with(|| version.to_owned());
+                }
+                queue.push((dep_key.to_owned(), package.is_modpack()));
+            }
         }
 
-        let game = self.store.game_dir(&inst.id);
-        let mut done = vec![];
+        let dir = self.store.game_dir(&inst.id);
+        let mut names = vec![];
         // Dépendances d'abord : une coupure ne laisse pas un mod sans ce dont il a besoin.
-        for package in plan.into_iter().rev() {
-            let version = package.latest();
-            let file = format!("{}-{}.zip", package.full_name, version.version_number);
+        let total = plan.len() as f64;
+        for (i, package) in plan.into_iter().rev().enumerate() {
+            // Un seul avancement pour l'ensemble : un pack peut compter une centaine de mods.
+            let overall = |p: Progress| on(Progress { ratio: p.ratio.map(|r| (i as f64 + r) / total), ..p });
+            let version = pinned.get(&package.full_name).unwrap_or(&package.latest.version_number);
+            let file = format!("{}-{version}.zip", package.full_name);
             let archive = self.store.cache().join(safe_name(&file)?);
-            self.net.download(&version.download_url, &archive, &Checksum::None, &package.title(), on).await?;
-            let extracted = self.replace_files(inst, &package.full_name, || extract(&archive, &game, backend));
+            self.net.download(&package.download_url(version), &archive, &Checksum::None, &package.title(), &overall).await?;
+            let extracted = self.replace_files(inst, &package.full_name, || {
+                extract(&archive, &dir, inst.loader, backend, &package.full_name, package.is_modpack())
+            });
             let _ = fs::remove_file(&archive);
             let files = extracted.with_context(|| format!("Installation de {}", package.title()))?;
             let entry = InstalledMod {
@@ -307,19 +355,19 @@ impl Launcher {
                 source: Source::Thunderstore,
                 kind: Kind::Mod,
                 name: package.title(),
-                version: version.version_number.clone(),
-                icon: Some(version.icon.clone()).filter(|i| !i.is_empty()),
+                version: version.clone(),
+                icon: Some(package.latest.icon.clone()).filter(|i| !i.is_empty()),
                 url: Some(package.package_url.clone()),
                 files,
                 enabled: true,
                 auto: package.full_name != key,
-                deps: version.dependencies.iter().map(|d| thunderstore::dep_key(d).to_owned()).collect(),
+                deps: package.latest.dependencies.iter().map(|d| thunderstore::dep_key(d).to_owned()).collect(),
             };
-            done.push(entry.name.clone());
+            names.push(entry.name.clone());
             self.register(inst, entry)?;
         }
-        done.reverse();
-        Ok(done)
+        names.reverse();
+        Ok(Installed { names, missing })
     }
 
     async fn install_modrinth(&self, inst: &mut Instance, key: &str, kind: Kind, on: OnProgress<'_>) -> Result<Vec<String>> {
@@ -379,7 +427,7 @@ impl Launcher {
             let enabled = old.enabled;
             *old = entry;
             if !enabled {
-                self.toggle_files(&inst.id, old, false)?;
+                self.toggle_files(&inst.id, inst.loader, old, false)?;
             }
         } else {
             inst.mods.push(entry);
@@ -396,24 +444,26 @@ impl Launcher {
         for path in paths {
             let name = path.file_name().and_then(|n| n.to_str()).context("Nom de fichier illisible")?.to_owned();
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
-            let (kind, folder) = match (inst.game, ext.as_str()) {
-                (Game::Schedule1, "dll") => (Kind::Mod, "Mods"),
-                (Game::Schedule1, "zip") => (Kind::Mod, ""),
-                (Game::Minecraft, "jar") => (Kind::Mod, Kind::Mod.folder()),
-                (Game::Minecraft, "zip") => {
+            let (kind, folder) = match (inst.loader, ext.as_str()) {
+                (Loader::MelonLoader, "dll") => (Kind::Mod, "Mods"),
+                (Loader::BepInEx, "dll") => (Kind::Mod, "BepInEx/plugins"),
+                (Loader::MelonLoader | Loader::BepInEx, "zip") => (Kind::Mod, ""),
+                (Loader::MelonLoader | Loader::BepInEx, _) => bail!("« {name} » n'est pas pris en charge. Ajoute un fichier .zip ou .dll ; décompresse d'abord les .rar et .7z."),
+                (_, "jar") => (Kind::Mod, Kind::Mod.folder()),
+                (_, "zip") => {
                     let kind = pack_kind(path)?;
                     (kind, kind.folder())
                 }
-                (Game::Schedule1, _) => bail!("« {name} » n'est pas pris en charge. Ajoute un fichier .zip ou .dll ; décompresse d'abord les .rar et .7z."),
-                (Game::Minecraft, _) => bail!("« {name} » n'est pas pris en charge. Ajoute un fichier .jar ou .zip."),
+                _ => bail!("« {name} » n'est pas pris en charge. Ajoute un fichier .jar ou .zip."),
             };
             let mut entry = local_mod(&name, kind, vec![], true);
             entry.files = self.replace_files(&inst, &entry.key, || {
                 if folder.is_empty() {
-                    return extract(path, &game, inst.backend.unwrap_or(Backend::Il2cpp));
+                    return extract(path, &game, inst.loader, inst.backend.unwrap_or(Backend::Il2cpp), &entry.name, false);
                 }
                 let dest = game.join(folder).join(&name);
                 if dest != *path {
+                    fs::create_dir_all(dest.parent().unwrap_or(&game))?;
                     fs::copy(path, &dest).with_context(|| format!("Copie de {name} impossible"))?;
                 }
                 Ok(vec![format!("{folder}/{name}")])
@@ -428,15 +478,18 @@ impl Launcher {
         let _guard = self.writing.lock().await;
         self.ensure_stopped(id)?;
         let mut inst = self.store.load(id)?;
+        let loader = inst.loader;
         let m = inst.mods.iter_mut().find(|m| m.key == key).context("Ce mod n'est plus installé")?;
-        self.toggle_files(id, m, enabled)?;
+        self.toggle_files(id, loader, m, enabled)?;
         self.store.save(&inst)?;
         Ok(inst)
     }
 
-    fn toggle_files(&self, id: &str, m: &mut InstalledMod, enabled: bool) -> Result<()> {
+    fn toggle_files(&self, id: &str, loader: Loader, m: &mut InstalledMod, enabled: bool) -> Result<()> {
         let game = self.store.game_dir(id);
-        for f in m.files.iter().filter(|f| [".dll", ".jar", ".zip"].iter().any(|e| f.to_lowercase().ends_with(e))) {
+        // Des bibliothèques BepInEx chargent aussi des contenus sans DLL (.repobundle, .lethalbundle…) : on écarte tout.
+        let loads = |f: &str| loader == Loader::BepInEx || [".dll", ".jar", ".zip"].iter().any(|e| f.to_lowercase().ends_with(e));
+        for f in m.files.iter().filter(|f| loads(f)) {
             let (on, off) = (game.join(f), with_disabled(&game.join(f)));
             let (from, to) = if enabled { (&off, &on) } else { (&on, &off) };
             if from.exists() {
@@ -474,9 +527,10 @@ impl Launcher {
                     fs::remove_file(&path).with_context(|| format!("{} est utilisé. Ferme le jeu et réessaie", m.name))?;
                 }
             }
-            // Dossiers propres au mod devenus vides ; les dossiers de base restent.
+            // Dossiers propres au mod devenus vides ; les dossiers de base (« Mods », « BepInEx/plugins ») restent.
+            let base = if inst.loader == Loader::BepInEx { 2 } else { 1 };
             let mut dir = rel.parent();
-            while let Some(d) = dir.filter(|d| d.components().count() > 1) {
+            while let Some(d) = dir.filter(|d| d.components().count() > base) {
                 if fs::remove_dir(game.join(d)).is_err() {
                     break;
                 }
@@ -488,14 +542,14 @@ impl Launcher {
 
     pub async fn updates(&self, id: &str) -> Result<Vec<Update>> {
         let inst = self.store.load(id)?;
-        if inst.game == Game::Schedule1 {
-            let catalog = self.catalog().await?;
+        if let Some(game) = unity::game(inst.game) {
+            let catalog = self.catalog(game).await?;
             return Ok(inst
                 .mods
                 .iter()
                 .filter(|m| m.source == Source::Thunderstore)
                 .filter_map(|m| {
-                    let latest = &thunderstore::find(&catalog, &m.key)?.latest().version_number;
+                    let latest = &thunderstore::find(&catalog, &m.key)?.latest.version_number;
                     (*latest != m.version).then(|| Update { key: m.key.clone(), version: latest.clone() })
                 })
                 .collect());
@@ -513,25 +567,39 @@ impl Launcher {
         Ok(latest.filter(|v| v.version_number != m.version).map(|v| Update { key: m.key.clone(), version: v.version_number }))
     }
 
+    // ---- Mise à jour de l'application ----
+
+    /// Télécharge la dernière version de l'application et renvoie son installateur, vérifié.
+    /// Attend la fin d'une installation de mod en cours ; refuse tant qu'un jeu est ouvert, pour ne pas perdre son suivi.
+    pub async fn download_update(&self, current: &str, on: OnProgress<'_>) -> Result<PathBuf> {
+        let _guard = self.writing.lock().await;
+        if !self.running().is_empty() {
+            bail!("Un jeu est ouvert. Ferme-le, puis mets à jour.");
+        }
+        let update = update::check(&self.net, current).await?.context("Tu as déjà la dernière version.")?;
+        update::download(&self.net, &update, &self.store.cache(), on).await
+    }
+
     // ---- Lancement ----
 
-    /// Lance l'environnement. Pour Schedule I, renvoie le processus du jeu, à suivre jusqu'à sa fin.
+    /// Lance l'environnement. Pour un jeu Steam, renvoie le processus du jeu, à suivre jusqu'à sa fin.
     pub async fn play(&self, id: &str) -> Result<Option<tokio::process::Child>> {
         let _guard = self.writing.lock().await;
         self.ensure_stopped(id)?;
         let mut inst = self.store.load(id)?;
         let game = self.store.game_dir(id);
-        let child = match inst.game {
-            Game::Schedule1 => {
-                let steam_game = self.schedule_dir().context("Schedule I est introuvable. Indique son dossier dans les réglages.")?;
-                schedule::mirror(&steam_game, &game)?;
-                inst.backend = Some(schedule::backend(&game));
+        let child = match unity::game(inst.game) {
+            Some(def) => {
+                let steam_dir =
+                    self.game_dir(inst.game).with_context(|| format!("{} est introuvable. Indique son dossier dans « Jeux ».", def.name))?;
+                def.mirror(&steam_dir, &game)?;
+                inst.backend = Some(unity::backend(&game));
                 steam::ensure_running().await?;
-                let child = schedule::spawn(&game)?;
+                let child = def.spawn(&game)?;
                 self.running.lock().unwrap().insert(id.to_owned());
                 Some(child)
             }
-            Game::Minecraft => {
+            None => {
                 minecraft::upsert_profile(&self.minecraft_dir, &inst, &game)?;
                 minecraft::open_launcher()?;
                 None
@@ -556,6 +624,14 @@ impl Launcher {
         }
         Ok(())
     }
+}
+
+fn steam_game(game: Game) -> Result<&'static UnityGame> {
+    unity::game(game).context("Ce jeu ne passe pas par Steam")
+}
+
+fn loader_package<'a>(catalog: &'a [thunderstore::Package], game: &UnityGame) -> Result<&'a thunderstore::Package> {
+    thunderstore::find(catalog, game.package).with_context(|| format!("{} est absent du catalogue de {}", game.loader.name(), game.name))
 }
 
 fn clean_name(name: &str) -> Result<String> {
@@ -596,12 +672,20 @@ fn pack_kind(path: &Path) -> Result<Kind> {
     }
 }
 
-/// Extrait une archive de mod Schedule I et renvoie les fichiers posés.
-fn extract(archive: &Path, game: &Path, backend: Backend) -> Result<Vec<String>> {
+/// Extrait une archive de mod et renvoie les fichiers posés. `mod_dir` est le dossier donné au mod dans BepInEx.
+/// `may_be_empty` : un pack de mods peut n'être qu'une liste de dépendances.
+fn extract(archive: &Path, game: &Path, loader: Loader, backend: Backend, mod_dir: &str, may_be_empty: bool) -> Result<Vec<String>> {
     let mut zip = zip::ZipArchive::new(fs::File::open(archive)?).context("Archive illisible")?;
     let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index_raw(i).map(|e| e.name().to_owned())).collect::<Result<_, _>>()?;
-    let plan = thunderstore::layout(&names, backend).map_err(anyhow::Error::msg)?;
-    let mut owned = vec![];
+    let plan = match loader {
+        Loader::BepInEx => thunderstore::bepinex_layout(&names, mod_dir),
+        _ => match thunderstore::layout(&names, backend) {
+            Err(_) if may_be_empty => vec![],
+            plan => plan.map_err(anyhow::Error::msg)?,
+        },
+    };
+    let mut owned: Vec<String> = vec![];
+    let mut seen = HashSet::new();
     for (i, dest, target) in plan {
         let rel = dest.to_string_lossy().replace('\\', "/");
         let rel = safe_rel(&rel).context("Archive refusée : chemin interdit")?;
@@ -612,7 +696,8 @@ fn extract(archive: &Path, game: &Path, backend: Backend) -> Result<Vec<String>>
         fs::create_dir_all(out.parent().unwrap_or(game))?;
         let mut file = fs::File::create(&out).with_context(|| format!("{} est utilisé. Ferme le jeu et réessaie", out.display()))?;
         std::io::copy(&mut zip.by_index(i)?, &mut file)?;
-        if target == Target::Owned {
+        // Un dossier aplati peut donner deux fois le même nom : le dernier fichier gagne, une seule entrée suffit.
+        if target == Target::Owned && seen.insert(rel.to_string_lossy().to_lowercase()) {
             owned.push(rel.to_string_lossy().replace('\\', "/"));
         }
     }
@@ -634,12 +719,16 @@ mod tests {
     }
 
     fn setup(tmp: &Path) -> (Launcher, String) {
+        setup_for(tmp, Game::Schedule1, Loader::MelonLoader)
+    }
+
+    fn setup_for(tmp: &Path, game: Game, loader: Loader) -> (Launcher, String) {
         let launcher = Launcher::new(tmp.join("data"), tmp.join("mc")).unwrap();
         let inst = Instance {
             id: "test".into(),
             name: "Test".into(),
-            game: Game::Schedule1,
-            loader: Loader::MelonLoader,
+            game,
+            loader,
             loader_version: "0.7.5".into(),
             game_version: String::new(),
             version_id: None,
@@ -680,6 +769,48 @@ mod tests {
         assert!(!game.join("Mods/Pack").exists());
         assert!(game.join("Mods").is_dir());
         assert!(l.open(&id).await.unwrap().mods.is_empty());
+    }
+
+    #[tokio::test]
+    async fn mod_bepinex_importer_desactiver_retirer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (l, id) = setup_for(tmp.path(), Game::Repo, Loader::BepInEx);
+        let archive = tmp.path().join("Pack.zip");
+        zip_of(&archive, &["icon.png", "Pack.dll", "BepInEx/patchers/P.dll", "assets/x.repobundle", "config/pack.cfg"]);
+        let dll = tmp.path().join("Seul.dll");
+        fs::write(&dll, b"x").unwrap();
+        l.import(&id, &[archive.clone(), dll]).await.unwrap();
+        let game = l.store.game_dir(&id);
+        for f in ["plugins/Pack/Pack.dll", "patchers/Pack/P.dll", "plugins/Pack/x.repobundle", "config/pack.cfg", "plugins/Seul.dll"] {
+            assert!(game.join("BepInEx").join(f).exists(), "{f}");
+        }
+        assert_eq!(l.open(&id).await.unwrap().mods.len(), 2);
+
+        l.set_enabled(&id, "local:pack.zip", false).await.unwrap();
+        assert!(game.join("BepInEx/plugins/Pack/x.repobundle.disabled").exists());
+        assert!(!game.join("BepInEx/patchers/Pack/P.dll").exists());
+        assert!(game.join("BepInEx/config/pack.cfg").exists());
+
+        l.remove(&id, "local:pack.zip").await.unwrap();
+        l.remove(&id, "local:seul.dll").await.unwrap();
+        assert!(!game.join("BepInEx/plugins/Pack").exists() && !game.join("BepInEx/patchers/Pack").exists());
+        assert!(game.join("BepInEx/plugins").is_dir());
+        assert!(l.open(&id).await.unwrap().mods.is_empty());
+    }
+
+    #[test]
+    fn dossier_de_jeu_choisi_a_la_main() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (l, _) = setup(tmp.path());
+        let dir = tmp.path().join("PEAK");
+        fs::create_dir_all(dir.join("PEAK_Data")).unwrap();
+        assert!(l.set_game_dir(Game::Peak, Some(dir.clone())).is_err());
+        fs::write(dir.join("PEAK.exe"), b"x").unwrap();
+        l.set_game_dir(Game::Peak, Some(dir.clone())).unwrap();
+        assert_eq!(l.game_dirs().get(&Game::Peak), Some(&dir));
+        assert!(l.set_game_dir(Game::Minecraft, Some(dir)).is_err());
+        l.set_game_dir(Game::Peak, None).unwrap();
+        assert!(l.store.settings().game_dirs.is_empty());
     }
 
     #[tokio::test]

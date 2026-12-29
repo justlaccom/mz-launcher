@@ -2,6 +2,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { ArrowDown, ArrowUp, ExternalLink, FilePlus2, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { type InstalledMod, type Instance, type Kind, type Progress } from '../api'
+import { showMenu } from '../menu'
 import { Button, Dialog, IconButton, ModIcon, SearchField, Switch, Table, td, th } from './kit'
 
 type Props = {
@@ -33,6 +34,8 @@ export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggl
   const { mods } = instance
   const minecraft = instance.game === 'minecraft'
   const usedBy = (m: InstalledMod) => mods.filter((o) => o.deps.includes(m.key))
+  // On confirme seulement si retirer ce mod peut casser autre chose ou perdre un fichier.
+  const remove = (m: InstalledMod) => (m.source === 'local' || usedBy(m).length ? setRemoving(m) : onRemove(m))
 
   if (!mods.length)
     return (
@@ -77,7 +80,17 @@ export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggl
         }
       >
         {shown.map((m) => (
-          <tr key={m.key} className="transition-colors duration-100 hover:bg-raised/60">
+          <tr
+            key={m.key}
+            onContextMenu={(e) => showMenu(e, [
+              !!updates[m.key] && { text: `Passer à ${updates[m.key]}`, run: () => onUpdate(m), off: locked || !!taskOf(m.key) },
+              { text: m.enabled ? 'Désactiver' : 'Activer', run: () => onToggle(m, !m.enabled), off: locked },
+              !!m.url && { text: 'Voir la page du mod', run: () => openUrl(m.url!) },
+              '-',
+              { text: 'Retirer', run: () => remove(m), off: locked },
+            ])}
+            className="transition-colors duration-100 hover:bg-raised/60"
+          >
             <td className={td}><Switch label={`Activer ${m.name}`} checked={m.enabled} disabled={locked} onChange={(v) => onToggle(m, v)} /></td>
             <td className={`${td} w-full max-w-0`}>
               <div className={`flex items-center gap-3 ${m.enabled ? '' : 'opacity-55'}`}>
@@ -102,7 +115,7 @@ export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggl
             <td className={td}>
               <div className="flex justify-end">
                 {m.url && <IconButton label={`Voir la page de ${m.name}`} onClick={() => openUrl(m.url!)}><ExternalLink size={14} /></IconButton>}
-                <IconButton label={`Retirer ${m.name}`} disabled={locked} onClick={() => (m.source === 'local' || usedBy(m).length ? setRemoving(m) : onRemove(m))}><Trash2 size={14} /></IconButton>
+                <IconButton label={`Retirer ${m.name}`} disabled={locked} onClick={() => remove(m)}><Trash2 size={14} /></IconButton>
               </div>
             </td>
           </tr>

@@ -1,28 +1,30 @@
 # Mz Launcher
 
-Des environnements de mods séparés pour **Schedule I** et **Minecraft**, créés en quelques clics. Gratuit, open source, pour Windows 10 et 11.
+Des environnements de mods séparés pour **Schedule I**, **Minecraft**, **Lethal Company**, **R.E.P.O.**, **PEAK**, **Valheim** et **Content Warning**, créés en quelques clics. Gratuit, open source, pour Windows 10 et 11.
 
 [Télécharger](https://github.com/justlaccom/mz-launcher/releases/latest/download/MzLauncher-Setup.exe) | [Site](https://mz.laccom.net)
 
 ![Les mods installés dans un environnement](docs/mods.png)
 
-*English: a Windows mod launcher that keeps each modded setup of Schedule I and Minecraft in its own isolated environment. The interface is in French; contributions to translate it are welcome.*
+*English: a Windows mod launcher that keeps each modded setup of Schedule I, Minecraft, Lethal Company, R.E.P.O., PEAK, Valheim and Content Warning in its own isolated environment. The interface is in French; contributions to translate it are welcome.*
 
 ## Ce qu'il fait
 
-| | Schedule I | Minecraft Java |
-| --- | --- | --- |
-| Chargeurs | MelonLoader | Fabric, NeoForge, Forge (1.12.2 et plus), Quilt |
-| Catalogue | Thunderstore | Modrinth : mods, packs de ressources, shaders |
-| Fichiers acceptés | `.zip`, `.dll` | `.jar`, `.zip` |
-| Lancement | Direct, Steam ouvert | Par le launcher officiel, avec un profil dédié |
-| Sauvegardes | Communes à tous les environnements | Propres à chaque environnement |
+| | Schedule I | Lethal Company, R.E.P.O., PEAK, Valheim, Content Warning | Minecraft Java |
+| --- | --- | --- | --- |
+| Chargeurs | MelonLoader | BepInEx | Fabric (avec Fabric API), NeoForge, Forge (1.12.2 et plus), Quilt |
+| Catalogue | Thunderstore | Thunderstore, packs de mods compris | Modrinth : mods, packs de ressources, shaders |
+| Fichiers acceptés | `.zip`, `.dll` | `.zip`, `.dll` | `.jar`, `.zip` |
+| Lancement | Direct, Steam ouvert | Direct, Steam ouvert | Par le launcher officiel, avec un profil dédié |
+| Sauvegardes | Communes à tous les environnements | Communes à tous les environnements | Propres à chaque environnement |
 
 Les dépendances sont installées automatiquement, et retirées quand plus aucun mod n'en a besoin. Un mod peut être désactivé sans être supprimé.
 
+L'application cherche une nouvelle version au démarrage puis toutes les cinq minutes, et se met à jour en un clic. L'installateur vient des versions publiées ici, et son empreinte SHA-256 est vérifiée avant de le lancer.
+
 ## Comment les jeux restent intacts
 
-**Schedule I.** Chaque environnement contient un reflet du jeu : des liens durs vers les fichiers principaux et une jonction vers `Schedule I_Data`. MelonLoader et les mods sont installés dans ce reflet. Rien n'est écrit dans le dossier de Steam, et les mods qui s'y trouvent déjà (Vortex, installation manuelle) sont ignorés. Le reflet est refait à chaque lancement pour suivre les mises à jour du jeu.
+**Jeux Steam.** Chaque environnement contient un reflet du jeu : des liens durs vers les fichiers principaux et une jonction vers son dossier de données (`Schedule I_Data`, par exemple). Le chargeur et les mods sont installés dans ce reflet. Rien n'est écrit dans le dossier de Steam, et les mods qui s'y trouvent déjà (Vortex, installation manuelle) sont ignorés. Le reflet est refait à chaque lancement pour suivre les mises à jour du jeu.
 
 **Minecraft.** Chaque environnement est un dossier de jeu indépendant. Le chargeur est ajouté dans `.minecraft/versions` et un profil est ajouté au launcher officiel, sans toucher aux autres. Mz Launcher ne demande jamais ton compte Microsoft.
 
@@ -30,6 +32,8 @@ Les environnements sont rangés dans `%LOCALAPPDATA%\MzLauncher`.
 
 ## Limites connues
 
+- Les cinq jeux BepInEx sont nouveaux : l'installation de leurs mods est testée avec les vrais catalogues, mais pas encore le lancement des vrais jeux. [Signale](https://github.com/justlaccom/mz-launcher/issues) ce qui ne marche pas.
+- Un mod retiré du catalogue par Thunderstore n'est jamais installé, même si un pack le demande. L'application te dit lesquels manquent.
 - L'installateur n'est pas signé : Windows SmartScreen affiche un avertissement. L'empreinte SHA-256 est publiée avec chaque version.
 - Nexus Mods et CurseForge ne sont pas intégrés. Télécharge le fichier sur leur site, puis dépose-le dans la fenêtre.
 - Un mod trop ancien pour la version actuelle du jeu peut s'installer sans fonctionner.
@@ -63,4 +67,4 @@ Pour publier une version, change le numéro dans `src/launcher/Cargo.toml` et `s
 
 ## Licence
 
-[MIT](LICENSE). Projet indépendant, sans lien avec TVGS, Mojang, Microsoft, Thunderstore ou Modrinth. Les mods appartiennent à leurs auteurs.
+[MIT](LICENSE). Projet indépendant, sans lien avec les éditeurs des jeux, Valve, Thunderstore ou Modrinth. Les mods appartiennent à leurs auteurs.

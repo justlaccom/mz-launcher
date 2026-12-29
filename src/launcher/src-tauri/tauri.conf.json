@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Mz Launcher",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "net.laccom.mzlauncher",
   "build": {
     "beforeBuildCommand": "npm run build",
@@ -30,7 +30,7 @@
     "publisher": "Laccom",
     "homepage": "https://mz.laccom.net",
     "category": "Game",
-    "shortDescription": "Launcher de mods pour Schedule I et Minecraft",
+    "shortDescription": "Launcher de mods avec des environnements isolés",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },

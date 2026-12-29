@@ -30,8 +30,8 @@ export function InstanceSettings({ instance, locked, notify, onRenamed, onDelete
         </form>
       </Row>
       <Row title="Jeu">
-        {GAMES[instance.game].name} {minecraft && instance.game_version}
-        {instance.backend && <span className="text-soft"> (version {instance.backend === 'mono' ? 'Mono' : 'IL2CPP'})</span>}
+        {GAMES[instance.game].name} {instance.game_version}
+        {instance.game === 'schedule1' && instance.backend && <span className="text-soft"> (version {instance.backend === 'mono' ? 'Mono' : 'IL2CPP'})</span>}
       </Row>
       <Row title="Chargeur de mods">{LOADERS[instance.loader]} {instance.loader_version}</Row>
       <Row title="Dossier" help={minecraft ? 'Mods, réglages et mondes de cet environnement.' : 'Mods et réglages de cet environnement.'}>

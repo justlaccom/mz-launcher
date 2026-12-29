@@ -36,7 +36,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_state,
-            commands::melonloader_versions,
+            commands::loader_versions,
             commands::minecraft_versions,
             commands::create_instance,
             commands::open_instance,
@@ -50,8 +50,9 @@ fn main() {
             commands::check_updates,
             commands::play,
             commands::open_folder,
-            commands::set_schedule_dir,
+            commands::set_game_dir,
             commands::newer_release,
+            commands::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("Mz Launcher n'a pas pu démarrer");

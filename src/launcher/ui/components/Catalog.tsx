@@ -2,6 +2,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { Check, ExternalLink } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, KINDS, plural, type Instance, type Kind, type Progress, type SearchItem, type Sort } from '../api'
+import { showMenu } from '../menu'
 import { Button, field, IconButton, ModIcon, Notice, SearchField, Segmented, Table, td, th } from './kit'
 
 const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 })
@@ -83,6 +84,8 @@ export function Catalog({ instance, taskOf, locked, onInstall }: Props) {
         </div>
       ) : total === 0 ? (
         <p className="m-auto pb-16 text-soft">Aucun résultat{query && ` pour « ${query} »`}. Essaie un autre mot, en anglais de préférence.</p>
+      ) : total === null && !items.length ? (
+        <p role="status" className="m-auto pb-16 text-soft">Lecture du catalogue. La première fois, cela peut prendre quelques secondes.</p>
       ) : (
         <Table
           busy={total === null}
@@ -99,7 +102,14 @@ export function Catalog({ instance, taskOf, locked, onInstall }: Props) {
             const installed = instance.mods.some((m) => m.key === item.key)
             const task = taskOf(item.key)
             return (
-              <tr key={item.key} className="transition-colors duration-100 hover:bg-raised/60">
+              <tr
+                key={item.key}
+                onContextMenu={(e) => showMenu(e, [
+                  { text: installed ? 'Déjà installé' : 'Installer', run: () => onInstall(item, kind), off: installed || !!task || locked },
+                  { text: 'Voir la page du mod', run: () => openUrl(item.url) },
+                  { text: `Chercher les mods de ${item.author}`, run: () => search(item.author) },
+                ])}
+                className="transition-colors duration-100 hover:bg-raised/60">
                 <td className={`${td} w-full max-w-0`}>
                   <div className="flex items-center gap-3">
                     <ModIcon src={item.icon} name={item.name} className="size-10" />

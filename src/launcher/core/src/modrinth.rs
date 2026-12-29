@@ -98,6 +98,9 @@ fn loaders(loader: Loader) -> Vec<&'static str> {
     }
 }
 
+/// Bibliothèque dont presque tous les mods Fabric ont besoin.
+pub const FABRIC_API: &str = "P7dR8mSH";
+
 pub async fn search(net: &Net, inst: &Instance, kind: Kind, query: &str, sort: Sort, offset: usize, limit: usize) -> Result<SearchPage> {
     let mut facets = vec![
         vec![format!("project_type:{}", kind.modrinth_type())],
@@ -196,7 +199,7 @@ pub async fn plan(net: &Net, inst: &Instance, key: &str, kind: Kind) -> Result<V
                 "{} n'existe pas pour Minecraft {} avec {}",
                 name.unwrap_or(id),
                 inst.game_version,
-                inst.loader.slug()
+                inst.loader.name()
             );
         };
         if found.iter().any(|(f, ..)| f.project_id == v.project_id) {
