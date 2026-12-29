@@ -44,6 +44,15 @@ impl Net {
         Ok(res.bytes().await.with_context(|| unreachable_host(url))?.to_vec())
     }
 
+    pub async fn post_json(&self, url: &str, agent: &str, body: &serde_json::Value) -> Result<()> {
+        let request = self.client.post(url).header(reqwest::header::USER_AGENT, agent).timeout(std::time::Duration::from_secs(10));
+        let res = request.json(body).send().await.with_context(|| unreachable_host(url))?;
+        if !res.status().is_success() {
+            bail!("{} a répondu {}", host(url), res.status());
+        }
+        Ok(())
+    }
+
     pub async fn json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
         let body = self.bytes(url).await?;
         serde_json::from_slice(&body).with_context(|| format!("Réponse inattendue de {}", host(url)))

@@ -49,6 +49,13 @@ export function Home({ actions, section, onSection, onCreate, onImport, refresh 
             <LinkButton onClick={() => openUrl(REPO)}>Code source</LinkButton>
             <LinkButton onClick={() => openUrl(`${REPO}/issues`)}>Signaler un problème</LinkButton>
           </div>
+          <label className="flex items-start gap-3 border-t border-line pt-4">
+            <input type="checkbox" className="mt-1 size-4 shrink-0 accent-ink" checked={state.stats} onChange={(e) => api.setStats(e.target.checked).then(refresh).catch((err) => actions.notify(String(err), true))} />
+            <span>
+              <span className="block font-medium text-ink">Compter les lancements</span>
+              À chaque ouverture, la version de Mz Launcher et ton système sont envoyés à stats.laccom.net, sans identifiant ni cookie. L'adresse IP n'est pas enregistrée.
+            </span>
+          </label>
         </div>
       </Page>
     )

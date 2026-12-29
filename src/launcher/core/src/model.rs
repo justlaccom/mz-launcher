@@ -164,6 +164,9 @@ pub struct Settings {
     /// Dossiers choisis à la main, quand Steam ne suffit pas à trouver le jeu.
     #[serde(default)]
     pub game_dirs: BTreeMap<Game, String>,
+    /// Le joueur a refusé que les ouvertures de l'application soient comptées.
+    #[serde(default)]
+    pub stats_off: bool,
     /// Ancien réglage (jusqu'à la 0.2.0), repris dans `game_dirs` à la lecture.
     #[serde(default, skip_serializing)]
     pub schedule_dir: Option<String>,

@@ -44,7 +44,14 @@ fn main() {
             let data = folder("MZ_DATA_DIR", app.path().local_data_dir().ok().map(|d| d.join("MzLauncher")));
             let mc = folder("MZ_MINECRAFT_DIR", minecraft::default_dir());
             let launcher = Launcher::new(data.ok_or("Dossier de données introuvable")?, mc.ok_or("APPDATA est introuvable")?)?;
-            app.manage(Arc::new(launcher));
+            let launcher = Arc::new(launcher);
+            app.manage(launcher.clone());
+            // Une copie d'essai n'est pas comptée. Hors ligne, l'envoi échoue sans rien dire.
+            if std::env::var_os("MZ_DATA_DIR").is_none() || std::env::var_os("MZ_STATS").is_some() {
+                tauri::async_runtime::spawn(async move {
+                    let _ = launcher.count_launch().await;
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -76,6 +83,7 @@ fn main() {
             commands::open_log,
             commands::create_shortcut,
             commands::take_requested,
+            commands::set_stats,
         ])
         .run(tauri::generate_context!())
         .expect("Mz Launcher n'a pas pu démarrer");

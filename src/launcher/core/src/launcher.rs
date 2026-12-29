@@ -15,7 +15,7 @@ use crate::share::Share;
 use crate::store::Store;
 use crate::thunderstore::{Catalog, Target};
 use crate::unity::{self, UnityGame};
-use crate::{diagnose, history, loaders, minecraft, modrinth, shortcut, steam, thunderstore, update};
+use crate::{diagnose, history, loaders, minecraft, modrinth, shortcut, stats, steam, thunderstore, update};
 
 const PAGE: usize = 30;
 
@@ -846,6 +846,26 @@ impl Launcher {
         }
         let update = update::check(&self.net, current).await?.context("Tu as déjà la dernière version.")?;
         update::download(&self.net, &update, &self.store.cache(), on).await
+    }
+
+    // ---- Statistiques ----
+
+    pub fn stats_enabled(&self) -> bool {
+        !self.store.settings().stats_off
+    }
+
+    pub fn set_stats(&self, enabled: bool) -> Result<()> {
+        let mut settings = self.store.settings();
+        settings.stats_off = !enabled;
+        self.store.save_settings(&settings)
+    }
+
+    /// Signale une ouverture de l'application, sauf refus du joueur.
+    pub async fn count_launch(&self) -> Result<()> {
+        if self.stats_enabled() {
+            stats::send_launch(&self.net).await?;
+        }
+        Ok(())
     }
 
     // ---- Lancement ----

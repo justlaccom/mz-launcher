@@ -38,6 +38,8 @@ export type AppState = {
   game_dirs: Partial<Record<Game, string>>
   minecraft_launcher: boolean
   version: string
+  /** Les ouvertures de l'application sont comptées. */
+  stats: boolean
 }
 
 /** Environnement partagé dans un fichier. */
@@ -105,6 +107,7 @@ export const api = {
   openLog: (id: string) => invoke<void>('open_log', { id }),
   shortcut: (id: string) => invoke<string>('create_shortcut', { id }),
   takeRequested: () => invoke<string | null>('take_requested'),
+  setStats: (enabled: boolean) => invoke<void>('set_stats', { enabled }),
 }
 
 export const LOADERS: Record<Loader, string> = {

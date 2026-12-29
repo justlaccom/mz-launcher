@@ -31,6 +31,10 @@ Un environnement se partage avec un petit fichier `.mz` : il contient la liste d
 
 L'application cherche une nouvelle version au démarrage puis toutes les cinq minutes, et se met à jour en un clic. L'installateur vient des versions publiées ici, et son empreinte SHA-256 est vérifiée avant de le lancer.
 
+## Statistiques
+
+Pour savoir si le projet sert, l'application envoie à chaque ouverture sa version et le système à un serveur [Umami](https://umami.is) (stats.laccom.net), et le site compte ses visites de la même façon. Aucun cookie, aucun identifiant, aucune information sur tes jeux ou tes mods ; l'adresse IP n'est pas enregistrée. La case « Compter les lancements », dans « À propos », coupe l'envoi.
+
 ## Comment les jeux restent intacts
 
 **Jeux Steam.** Chaque environnement contient un reflet du jeu : des liens durs vers les fichiers principaux et une jonction vers son dossier de données (`Schedule I_Data`, par exemple). Le chargeur et les mods sont installés dans ce reflet. Rien n'est écrit dans le dossier de Steam, et les mods qui s'y trouvent déjà (Vortex, installation manuelle) sont ignorés. Le reflet est refait à chaque lancement pour suivre les mises à jour du jeu.

@@ -29,6 +29,8 @@ pub struct AppState {
     game_dirs: BTreeMap<Game, PathBuf>,
     minecraft_launcher: bool,
     version: &'static str,
+    /// Les ouvertures de l'application sont comptées.
+    stats: bool,
 }
 
 /// L'environnement demandé par un raccourci, en attente que l'interface le prenne.
@@ -64,6 +66,7 @@ pub async fn app_state(l: App<'_>) -> Res<AppState> {
         game_dirs: l.game_dirs(),
         minecraft_launcher: minecraft::launcher_found(),
         version: VERSION,
+        stats: l.stats_enabled(),
     })
 }
 
@@ -134,6 +137,11 @@ pub async fn create_shortcut(app: AppHandle, l: App<'_>, id: String) -> Res<Stri
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let path = l.shortcut(&id, &desktop, &exe).await.map_err(text)?;
     Ok(path.file_stem().unwrap_or_default().to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub async fn set_stats(l: App<'_>, enabled: bool) -> Res<()> {
+    l.set_stats(enabled).map_err(text)
 }
 
 #[tauri::command]

@@ -2,6 +2,10 @@
 
 La section de chaque version est publiée sur GitHub et affichée dans la fenêtre de mise à jour de l'application.
 
+## 0.5.2
+
+- Mz Launcher compte ses lancements : sa version et ton système sont envoyés à l'ouverture, sans identifiant ni cookie. Tu peux le couper dans « À propos ».
+
 ## 0.5.1
 
 - Le raccourci sur le Bureau porte le logo du jeu, Minecraft compris. Pour corriger un raccourci déjà créé, clique de nouveau sur « Créer un raccourci sur le Bureau ».

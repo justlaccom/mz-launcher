@@ -12,6 +12,7 @@ pub mod modrinth;
 pub mod net;
 pub mod share;
 pub mod shortcut;
+pub mod stats;
 pub mod steam;
 pub mod store;
 pub mod thunderstore;
