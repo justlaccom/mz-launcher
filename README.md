@@ -45,7 +45,7 @@ docker compose run --rm --build launcher
 # Tests
 docker compose build tests
 
-# Site, sur http://localhost:7316
+# Site, sur http://localhost:5917
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build site
 ```
 

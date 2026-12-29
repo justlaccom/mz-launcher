@@ -30,7 +30,7 @@ services:
       dockerfile: site/Dockerfile
     restart: unless-stopped
     expose:
-      - "7316"
+      - "5917"
     read_only: true
     tmpfs:
       - /tmp

@@ -11,5 +11,5 @@ RUN npm run build
 FROM nginxinc/nginx-unprivileged:1-alpine
 COPY site/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/site/dist /usr/share/nginx/html
-EXPOSE 7316
-HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO /dev/null http://127.0.0.1:7316/ || exit 1
+EXPOSE 5917
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO /dev/null http://127.0.0.1:5917/ || exit 1
