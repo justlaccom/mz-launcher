@@ -14,6 +14,8 @@ const INSTALLER: &str = "MzLauncher-Setup.exe";
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    #[serde(default)]
+    body: Option<String>,
     assets: Vec<Asset>,
 }
 
@@ -29,6 +31,8 @@ struct Asset {
 #[derive(Debug, PartialEq)]
 pub struct Update {
     pub version: String,
+    /// Nouveautés, telles qu'écrites sur GitHub.
+    pub notes: String,
     url: String,
     sha256: String,
 }
@@ -46,7 +50,7 @@ fn newer(release: Release, current: &str) -> Option<Update> {
     }
     let asset = release.assets.into_iter().find(|a| a.name == INSTALLER)?;
     let sha256 = asset.digest?.strip_prefix("sha256:")?.to_owned();
-    Some(Update { version, url: asset.browser_download_url, sha256 })
+    Some(Update { version, notes: release.body.unwrap_or_default(), url: asset.browser_download_url, sha256 })
 }
 
 /// Télécharge l'installateur et vérifie son empreinte.
@@ -70,6 +74,7 @@ mod tests {
     fn release(tag: &str, digest: Option<&str>) -> Release {
         serde_json::from_value(serde_json::json!({
             "tag_name": tag,
+            "body": "- Partage",
             "assets": [
                 { "name": "SHA256SUMS.txt", "browser_download_url": "https://x/s" },
                 { "name": INSTALLER, "browser_download_url": "https://x/i", "digest": digest },
@@ -81,6 +86,7 @@ mod tests {
     #[test]
     fn seule_une_version_plus_recente_et_verifiable_est_proposee() {
         let found = newer(release("v0.10.0", Some("sha256:ab")), "0.9.3").unwrap();
+        assert_eq!(found.notes, "- Partage");
         assert_eq!((found.version.as_str(), found.url.as_str(), found.sha256.as_str()), ("0.10.0", "https://x/i", "ab"));
         assert_eq!(newer(release("v0.9.3", Some("sha256:ab")), "0.9.3"), None);
         assert_eq!(newer(release("v0.9.2", Some("sha256:ab")), "0.9.3"), None);

@@ -2,6 +2,7 @@ import { LogicalPosition } from '@tauri-apps/api/dpi'
 import { Menu } from '@tauri-apps/api/menu'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { api, type AppState, type Instance } from './api'
+import { shareInstance } from './share'
 
 /** `false` : entrée absente. `'-'` : séparateur. */
 type Entry = { text: string; run: () => void; off?: boolean } | '-' | false
@@ -53,6 +54,7 @@ export const instanceMenu = (e: Click, i: Instance, actions: InstanceActions) =>
     { text: 'Ouvrir', run: () => actions.onOpen(i.id) },
     { text: 'Ajouter des mods', run: () => actions.onOpen(i.id, 'catalog') },
     { text: 'Ouvrir le dossier', run: () => api.openFolder(i.id).catch((err) => actions.notify(String(err), true)) },
+    { text: 'Partager', run: () => shareInstance(i, actions.notify) },
     '-',
     { text: 'Renommer ou supprimer', run: () => actions.onOpen(i.id, 'settings') },
   ])

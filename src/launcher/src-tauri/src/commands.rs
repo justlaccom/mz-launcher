@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mz_core::model::*;
+use mz_core::share::Share;
 use mz_core::{minecraft, update, Launcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -138,10 +139,32 @@ pub async fn set_game_dir(l: App<'_>, game: Game, dir: Option<PathBuf>) -> Res<(
     l.set_game_dir(game, dir).map_err(text)
 }
 
-/// Numéro de la dernière version publiée, si elle est plus récente que celle-ci.
 #[tauri::command]
-pub async fn newer_release(l: App<'_>) -> Res<Option<String>> {
-    Ok(update::check(l.net(), VERSION).await.map_err(text)?.map(|u| u.version))
+pub async fn share_instance(l: App<'_>, id: String, path: PathBuf) -> Res<Vec<String>> {
+    l.share(&id, &path).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn read_share(path: PathBuf) -> Res<Share> {
+    Share::read(&path).map_err(text)
+}
+
+#[tauri::command]
+pub async fn import_share(app: AppHandle, l: App<'_>, path: PathBuf, name: String, task: String) -> Res<Imported> {
+    l.import_share(&path, &name, &reporter(app, task)).await.map_err(text)
+}
+
+#[derive(Serialize)]
+pub struct NewRelease {
+    version: String,
+    notes: String,
+}
+
+/// La dernière version publiée, si elle est plus récente que celle-ci.
+#[tauri::command]
+pub async fn newer_release(l: App<'_>) -> Res<Option<NewRelease>> {
+    let found = update::check(l.net(), VERSION).await.map_err(text)?;
+    Ok(found.map(|u| NewRelease { version: u.version, notes: u.notes }))
 }
 
 /// Télécharge la nouvelle version, démarre son installateur et ferme l'application, qui se rouvrira à jour.

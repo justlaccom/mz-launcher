@@ -1,13 +1,15 @@
 import { listen } from '@tauri-apps/api/event'
 import { X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { api, GAMES, type AppState, type Game, type Instance, type Progress } from './api'
+import { api, GAMES, plural, some, type AppState, type Game, type Instance, type Progress, type Release } from './api'
 import { CreateDialog } from './components/CreateDialog'
 import { Home, type HomeSection } from './components/Home'
+import { ImportDialog } from './components/ImportDialog'
 import { InstancePage } from './components/InstancePage'
 import { Rail } from './components/Rail'
 import { UpdateDialog } from './components/UpdateDialog'
 import { defaultMenu, type OpenInstance } from './menu'
+import { pickShare, type OpenedShare } from './share'
 
 type Toast = { id: number; text: string; error: boolean }
 let toastId = 0
@@ -19,10 +21,11 @@ export function App() {
   const [current, setCurrent] = useState<{ id: string; tab?: 'catalog' | 'settings' } | null>(null)
   const [section, setSection] = useState<HomeSection>('environments')
   const [creating, setCreating] = useState<{ game?: Game } | null>(null)
+  const [importing, setImporting] = useState<OpenedShare | null>(null)
   const [starting, setStarting] = useState<string | null>(null)
   const [tasks, setTasks] = useState<Record<string, Progress | undefined>>({})
   const [toasts, setToasts] = useState<Toast[]>([])
-  const [release, setRelease] = useState<string | null>(null)
+  const [release, setRelease] = useState<Release | null>(null)
   const [skipped, setSkipped] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
@@ -96,6 +99,18 @@ export function App() {
     setCreating({ game })
   }
 
+  async function importShare() {
+    setTask('create')
+    setImporting(await pickShare(notify))
+  }
+
+  function showGames() {
+    setCreating(null)
+    setImporting(null)
+    setCurrent(null)
+    setSection('games')
+  }
+
   if (fatal) return <p role="alert" className="grid h-full place-content-center p-8 text-center">Mz Launcher n'a pas pu lire ses données. {fatal}</p>
   if (!state) return null
   const instance = state.instances.find((i) => i.id === current?.id)
@@ -107,7 +122,7 @@ export function App() {
       {instance ? (
         <InstancePage key={`${instance.id}/${current?.tab ?? ''}`} initial={instance} initialTab={current?.tab} state={state} starting={starting === instance.id} tasks={tasks} setTask={setTask} notify={notify} refresh={refresh} onPlay={play} onDeleted={() => setCurrent(null)} />
       ) : (
-        <Home actions={actions} section={section} onSection={setSection} onCreate={create} refresh={refresh} />
+        <Home actions={actions} section={section} onSection={setSection} onCreate={create} onImport={importShare} refresh={refresh} />
       )}
 
       {creating && (
@@ -116,11 +131,7 @@ export function App() {
           initialGame={creating.game}
           progress={tasks.create}
           onClose={() => setCreating(null)}
-          onGames={() => {
-            setCreating(null)
-            setCurrent(null)
-            setSection('games')
-          }}
+          onGames={showGames}
           onCreated={async (i) => {
             await refresh()
             setCreating(null)
@@ -130,8 +141,26 @@ export function App() {
         />
       )}
 
-      {release && release !== skipped && (
-        <UpdateDialog version={release} current={state.version} playing={state.running.length > 0} progress={tasks.update} setTask={setTask} onSkip={() => setSkipped(release)} />
+      {importing && (
+        <ImportDialog
+          state={state}
+          opened={importing}
+          progress={tasks.create}
+          onClose={() => setImporting(null)}
+          onGames={showGames}
+          onCreated={async (i, missing, changed) => {
+            await refresh()
+            setImporting(null)
+            openInstance(i.id)
+            notify(`« ${i.name} » est prêt, avec ${plural(i.mods.length, 'mod')}`)
+            if (missing.length) notify(`${plural(missing.length, 'mod')} de ce fichier ne peu${missing.length > 1 ? 'vent' : 't'} plus être installé${missing.length > 1 ? 's' : ''} : ${some(missing)}`, true)
+            if (changed.length) notify(`Installé dans une autre version que celle du fichier : ${some(changed)}`, true)
+          }}
+        />
+      )}
+
+      {release && release.version !== skipped && (
+        <UpdateDialog release={release} current={state.version} playing={state.running.length > 0} progress={tasks.update} setTask={setTask} onSkip={() => setSkipped(release.version)} />
       )}
 
       <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 flex-col gap-2">

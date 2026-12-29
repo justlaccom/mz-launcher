@@ -20,10 +20,14 @@ jobs:
             "$(jq -r .version src/launcher/src-tauri/tauri.conf.json)"; do
             test "v$v" = "$GITHUB_REF_NAME"
           done
+      - name: Extraire les nouveautés de cette version
+        run: |
+          awk -v title="## ${GITHUB_REF_NAME#v}" '$0 == title { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          grep -q '^- ' notes.md
       - run: docker build --target export -f src/launcher/Dockerfile --output type=local,dest=dist src
       - name: Publier
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "$GITHUB_REF_NAME" --title "Mz Launcher ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release create "$GITHUB_REF_NAME" --title "Mz Launcher ${GITHUB_REF_NAME#v}" --notes-file notes.md
           dist/MzLauncher-Setup.exe dist/SHA256SUMS.txt

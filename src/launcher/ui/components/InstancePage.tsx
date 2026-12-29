@@ -3,7 +3,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { FilePlus2, Package, Play, RefreshCw, Search, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, detail, plural, type AppState, type InstalledMod, type Instance, type Kind, type Progress } from '../api'
+import { api, detail, plural, some, type AppState, type InstalledMod, type Instance, type Kind, type Progress } from '../api'
 import { Catalog } from './Catalog'
 import { Installed } from './Installed'
 import { InstanceSettings } from './InstanceSettings'
@@ -82,7 +82,7 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
       const { names, missing } = await api.install(id, item.key, kind, task)
       const extra = names.length - 1
       notify(extra ? `${item.name} ${verb}, avec ${plural(extra, 'dépendance')}` : `${item.name} ${verb}`)
-      if (missing.length) notify(`Thunderstore ne propose plus ${plural(missing.length, 'mod')} de ce pack : ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}. Le reste est installé.`, true)
+      if (missing.length) notify(`Thunderstore ne propose plus ${plural(missing.length, 'mod')} de ce pack : ${some(missing)}. Le reste est installé.`, true)
       setUpdates(({ [item.key]: _, ...rest }) => rest)
     } catch (e) {
       notify(String(e), true)

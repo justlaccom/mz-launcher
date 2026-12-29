@@ -51,6 +51,9 @@ fn main() {
             commands::play,
             commands::open_folder,
             commands::set_game_dir,
+            commands::share_instance,
+            commands::read_share,
+            commands::import_share,
             commands::newer_release,
             commands::install_update,
         ])

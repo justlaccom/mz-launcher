@@ -192,6 +192,16 @@ pub struct Installed {
     pub missing: Vec<String>,
 }
 
+/// Résultat de l'ouverture d'un environnement partagé.
+#[derive(Debug, Clone, Serialize)]
+pub struct Imported {
+    pub instance: Instance,
+    /// Mods qui ne sont plus proposés, ou qui ne conviennent pas à ce PC.
+    pub missing: Vec<String>,
+    /// Mods installés dans une autre version, la leur ayant disparu.
+    pub changed: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Update {
     pub key: String,

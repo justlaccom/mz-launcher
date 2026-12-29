@@ -1,6 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { Boxes, Gamepad2, Info, Play, Plus } from 'lucide-react'
+import { Boxes, Download, Gamepad2, Info, Play, Plus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { api, GAMES, LOADERS, sortedGames, type AppState, type Game } from '../api'
 import { cannotPlay, instanceMenu, type InstanceActions } from '../menu'
@@ -22,10 +22,11 @@ type Props = {
   section: HomeSection
   onSection: (s: HomeSection) => void
   onCreate: (game?: Game) => void
+  onImport: () => void
   refresh: () => Promise<void>
 }
 
-export function Home({ actions, section, onSection, onCreate, refresh }: Props) {
+export function Home({ actions, section, onSection, onCreate, onImport, refresh }: Props) {
   const { state } = actions
   const page = {
     heading: 'Mz Launcher',
@@ -56,7 +57,12 @@ export function Home({ actions, section, onSection, onCreate, refresh }: Props) 
       {...page}
       title="Environnements"
       subtitle="Chaque environnement a son chargeur et ses mods. Le jeu d'origine n'est jamais modifié."
-      actions={<Button look="primary" onClick={() => onCreate()}><Plus size={15} /> Nouvel environnement</Button>}
+      actions={
+        <div className="flex gap-2">
+          <Button onClick={onImport} title="Ouvrir un environnement partagé par un ami"><Download size={14} /> Importer</Button>
+          <Button look="primary" onClick={() => onCreate()}><Plus size={15} /> Nouvel environnement</Button>
+        </div>
+      }
     >
       <Environments {...actions} />
     </Page>
@@ -66,7 +72,7 @@ export function Home({ actions, section, onSection, onCreate, refresh }: Props) 
 function Environments(actions: InstanceActions) {
   const { state, starting, onOpen, onPlay } = actions
   if (!state.instances.length)
-    return <p className="m-auto max-w-sm pb-16 text-center text-soft">Aucun environnement pour l'instant. Crées-en un : le chargeur de mods s'installe tout seul, il ne te reste qu'à choisir tes mods.</p>
+    return <p className="m-auto max-w-sm pb-16 text-center text-soft">Aucun environnement pour l'instant. Crées-en un : le chargeur de mods s'installe tout seul, il ne te reste qu'à choisir tes mods. Un ami t'a envoyé le sien ? Ouvre son fichier avec « Importer ».</p>
   return (
     <Table
       head={

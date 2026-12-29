@@ -90,6 +90,23 @@ async fn main() -> Result<()> {
     println!("mises à jour : {}", l.updates(&inst.id).await?.len());
     println!("dossier : {}", l.store().game_dir(&inst.id).display());
 
+    // Partage : le fichier doit redonner les mêmes mods, dans les mêmes versions et le même état.
+    if let Some(m) = state.mods.last() {
+        l.set_enabled(&inst.id, &m.key, false).await?;
+    }
+    let file = root.join("partage.mz");
+    ensure!(l.share(&inst.id, &file).await?.is_empty(), "mods laissés de côté");
+    let copy = l.import_share(&file, "Copie", &|_| {}).await?;
+    println!("partage : {} mods, absents {:?}, changés {:?}", copy.instance.mods.len(), copy.missing, copy.changed);
+    let list = |i: &Instance| {
+        let mut all: Vec<_> = i.mods.iter().map(|m| (m.key.clone(), m.version.clone(), m.enabled, m.auto, m.files.clone())).collect();
+        all.sort();
+        all
+    };
+    ensure!(list(&l.open(&copy.instance.id).await?) == list(&l.open(&inst.id).await?), "la copie est différente");
+    ensure!(copy.instance.loader_version == inst.loader_version, "autre version du chargeur");
+    l.delete(&copy.instance.id).await?;
+
     let mods = l.store().game_dir(&inst.id).join(if loader == Loader::BepInEx { "BepInEx/plugins" } else if loader == Loader::MelonLoader { "Mods" } else { "mods" });
     while let Some(m) = l.open(&inst.id).await?.mods.first() {
         l.set_enabled(&inst.id, &m.key, false).await?;

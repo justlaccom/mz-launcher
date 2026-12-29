@@ -85,6 +85,11 @@ impl Project {
 }
 
 impl Version {
+    /// Projets dont cette version a besoin.
+    pub fn required(&self) -> Vec<String> {
+        let required = self.dependencies.iter().filter(|d| d.dependency_type == "required");
+        required.filter_map(|d| d.project_id.clone()).collect()
+    }
     pub fn file(&self) -> Result<&File> {
         self.files.iter().find(|f| f.primary).or(self.files.first()).context("Cette version ne contient aucun fichier")
     }
@@ -157,13 +162,19 @@ pub async fn version(net: &Net, id: &str) -> Result<Version> {
 
 /// Version compatible la plus récente, en préférant les versions stables.
 pub async fn latest(net: &Net, inst: &Instance, project: &str, kind: Kind) -> Result<Option<Version>> {
+    pick(net, inst, project, kind, None).await
+}
+
+/// La version compatible qui porte ce numéro, sinon la plus récente.
+pub async fn pick(net: &Net, inst: &Instance, project: &str, kind: Kind, number: Option<&str>) -> Result<Option<Version>> {
     let mut query = vec![("game_versions", json!([inst.game_version]).to_string())];
     if kind == Kind::Mod {
         query.push(("loaders", json!(loaders(inst.loader)).to_string()));
     }
     let mut list: Vec<Version> = net.json_query(&format!("{API}/project/{project}/version"), &query).await?;
     list.retain(|v| !v.files.is_empty());
-    let at = list.iter().position(|v| v.version_type == "release").unwrap_or(0);
+    let wanted = number.and_then(|n| list.iter().position(|v| v.version_number == n));
+    let at = wanted.or_else(|| list.iter().position(|v| v.version_type == "release")).unwrap_or(0);
     Ok((!list.is_empty()).then(|| list.swap_remove(at)))
 }
 
@@ -171,12 +182,11 @@ pub struct Planned {
     pub project: Project,
     pub version: Version,
     pub auto: bool,
-    pub deps: Vec<String>,
 }
 
 /// Le mod demandé et toutes ses dépendances obligatoires qui ne sont pas encore installées.
 pub async fn plan(net: &Net, inst: &Instance, key: &str, kind: Kind) -> Result<Vec<Planned>> {
-    let mut found: Vec<(Version, bool, Vec<String>)> = vec![];
+    let mut found: Vec<(Version, bool)> = vec![];
     let mut queue: Vec<(Option<String>, Option<String>)> = vec![(Some(key.to_owned()), None)];
     while let Some((project, pinned)) = queue.pop() {
         let first = found.is_empty();
@@ -205,25 +215,23 @@ pub async fn plan(net: &Net, inst: &Instance, key: &str, kind: Kind) -> Result<V
         if found.iter().any(|(f, ..)| f.project_id == v.project_id) {
             continue;
         }
-        let mut deps = vec![];
         for d in v.dependencies.iter().filter(|d| d.dependency_type == "required") {
             if let Some(p) = &d.project_id {
-                deps.push(p.clone());
                 if inst.mods.iter().any(|m| &m.key == p) || found.iter().any(|(f, ..)| &f.project_id == p) {
                     continue;
                 }
             }
             queue.push((d.project_id.clone(), d.version_id.clone()));
         }
-        found.push((v, !first, deps));
+        found.push((v, !first));
     }
     let ids: Vec<String> = found.iter().map(|(v, ..)| v.project_id.clone()).collect();
     let infos = projects(net, &ids).await?;
     found
         .into_iter()
-        .map(|(version, auto, deps)| {
+        .map(|(version, auto)| {
             let project = infos.iter().find(|p| p.id == version.project_id).cloned().context("Projet Modrinth introuvable")?;
-            Ok(Planned { project, version, auto, deps })
+            Ok(Planned { project, version, auto })
         })
         .collect()
 }

@@ -38,6 +38,12 @@ export type AppState = {
   version: string
 }
 
+/** Environnement partagé dans un fichier. */
+export type Share = Pick<Instance, 'name' | 'game' | 'loader' | 'loader_version' | 'game_version'> & {
+  mods: { key: string; name: string; version: string; enabled: boolean; auto: boolean }[]
+}
+export type Release = { version: string; notes: string }
+
 export type SearchItem = {
   key: string
   name: string
@@ -71,7 +77,11 @@ export const api = {
   play: (id: string) => invoke<void>('play', { id }),
   openFolder: (id: string) => invoke<void>('open_folder', { id }),
   setGameDir: (game: Game, dir: string | null) => invoke<void>('set_game_dir', { game, dir }),
-  newerRelease: () => invoke<string | null>('newer_release'),
+  share: (id: string, path: string) => invoke<string[]>('share_instance', { id, path }),
+  readShare: (path: string) => invoke<Share>('read_share', { path }),
+  importShare: (path: string, name: string, task: string) =>
+    invoke<{ instance: Instance; missing: string[]; changed: string[] }>('import_share', { path, name, task }),
+  newerRelease: () => invoke<Release | null>('newer_release'),
   installUpdate: (task: string) => invoke<void>('install_update', { task }),
 }
 
@@ -113,5 +123,8 @@ export const KINDS: Record<Kind, string> = { mod: 'Mods', resourcepack: 'Packs d
 
 export const detail = (i: Pick<Instance, 'game' | 'game_version' | 'loader'>) =>
   `${GAMES[i.game].name}${i.game_version && ` ${i.game_version}`}, ${LOADERS[i.loader]}`
+
+/** Les premiers noms d'une liste, puis « … » si elle est longue. */
+export const some = (names: string[], max = 5) => names.slice(0, max).join(', ') + (names.length > max ? '…' : '')
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`

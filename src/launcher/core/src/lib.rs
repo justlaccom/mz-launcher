@@ -8,6 +8,7 @@ pub mod minecraft;
 pub mod model;
 pub mod modrinth;
 pub mod net;
+pub mod share;
 pub mod steam;
 pub mod store;
 pub mod thunderstore;

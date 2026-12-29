@@ -11,6 +11,7 @@ use tokio::sync::Mutex;
 use crate::files::{remove_tree, safe_name, safe_rel, with_disabled};
 use crate::model::*;
 use crate::net::{Checksum, Net};
+use crate::share::Share;
 use crate::store::Store;
 use crate::thunderstore::{Catalog, Target};
 use crate::unity::{self, UnityGame};
@@ -106,6 +107,16 @@ impl Launcher {
 
     pub async fn create(&self, new: NewInstance, on: OnProgress<'_>) -> Result<Instance> {
         let _guard = self.writing.lock().await;
+        let mut inst = self.create_bare(new, on).await?;
+        if inst.loader == Loader::Fabric {
+            // Un échec ici (pas de Fabric API pour cette version, coupure) laisse un environnement utilisable, sans elle.
+            let _ = self.install_modrinth(&mut inst, modrinth::FABRIC_API, Kind::Mod, on).await;
+        }
+        Ok(inst)
+    }
+
+    /// Le jeu et son chargeur, sans aucun mod.
+    async fn create_bare(&self, new: NewInstance, on: OnProgress<'_>) -> Result<Instance> {
         let mut inst = Instance {
             id: uuid::Uuid::new_v4().simple().to_string()[..12].to_owned(),
             name: clean_name(&new.name)?,
@@ -127,11 +138,82 @@ impl Launcher {
             let _ = remove_tree(&self.store.instance_dir(&inst.id));
             return Err(e);
         }
-        if inst.loader == Loader::Fabric {
-            // Un échec ici (pas de Fabric API pour cette version, coupure) laisse un environnement utilisable, sans elle.
-            let _ = self.install_modrinth(&mut inst, modrinth::FABRIC_API, Kind::Mod, on).await;
-        }
         Ok(inst)
+    }
+
+    /// Écrit le fichier de partage et renvoie les mods qui n'y sont pas, car ajoutés à la main.
+    pub async fn share(&self, id: &str, path: &Path) -> Result<Vec<String>> {
+        let inst = self.open(id).await?;
+        Share::of(&inst).write(path)?;
+        Ok(inst.mods.into_iter().filter(|m| m.source == Source::Local).map(|m| m.name).collect())
+    }
+
+    /// Recrée un environnement partagé, avec les mêmes versions des mods. En cas d'échec, rien n'est gardé.
+    pub async fn import_share(&self, path: &Path, name: &str, on: OnProgress<'_>) -> Result<Imported> {
+        let share = Share::read(path)?;
+        let _guard = self.writing.lock().await;
+        let new = NewInstance {
+            name: name.to_owned(),
+            game: share.game,
+            loader: share.loader,
+            game_version: share.game_version.clone(),
+            loader_version: share.loader_version.clone(),
+        };
+        let mut done = Imported { instance: self.create_bare(new, on).await?, missing: vec![], changed: vec![] };
+        if let Err(e) = self.install_shared(&share, &mut done, on).await {
+            let _ = remove_tree(&self.store.instance_dir(&done.instance.id));
+            if share.game == Game::Minecraft {
+                let _ = minecraft::remove_profile(&self.minecraft_dir, &done.instance);
+            }
+            return Err(e);
+        }
+        Ok(done)
+    }
+
+    async fn install_shared(&self, share: &Share, done: &mut Imported, on: OnProgress<'_>) -> Result<()> {
+        let Imported { instance: inst, missing, changed } = done;
+        let total = share.mods.len() as f64;
+        let catalog = match unity::game(share.game) {
+            Some(game) => Some(self.catalog(game).await?),
+            None => None,
+        };
+        let ids: Vec<String> = share.mods.iter().map(|m| m.key.clone()).collect();
+        let projects = if catalog.is_none() { modrinth::projects(&self.net, &ids).await? } else { vec![] };
+        for (i, m) in share.mods.iter().enumerate() {
+            let overall = |p: Progress| on(Progress { ratio: p.ratio.map(|r| (i as f64 + r) / total), ..p });
+            if let Some(catalog) = &catalog {
+                let backend = inst.backend.unwrap_or(Backend::Il2cpp);
+                let usable = |p: &&thunderstore::Package| !p.other_backend(backend) && p.other_loader(inst.loader).is_none();
+                match thunderstore::find(catalog, &m.key).filter(usable) {
+                    Some(package) => self.place_thunderstore(inst, package, &m.version, m.auto, &overall).await?,
+                    None => {
+                        missing.push(m.name.clone());
+                        continue;
+                    }
+                };
+            } else {
+                let project = projects.iter().find(|p| p.id == m.key);
+                let version = match project {
+                    Some(p) => modrinth::pick(&self.net, inst, &p.id, p.kind(), Some(&m.version)).await?,
+                    None => None,
+                };
+                let (Some(project), Some(version)) = (project, version) else {
+                    missing.push(m.name.clone());
+                    continue;
+                };
+                if version.version_number != m.version {
+                    changed.push(m.name.clone());
+                }
+                self.place_modrinth(inst, project, &version, m.auto, &overall).await?;
+            }
+            if !m.enabled {
+                let loader = inst.loader;
+                let placed = inst.mods.iter_mut().find(|x| x.key == m.key).context("Mod introuvable après son installation")?;
+                self.toggle_files(&inst.id, loader, placed, false)?;
+                self.store.save(inst)?;
+            }
+        }
+        Ok(())
     }
 
     async fn prepare_steam(&self, inst: &mut Instance, game: &UnityGame, on: OnProgress<'_>) -> Result<()> {
@@ -334,7 +416,6 @@ impl Launcher {
             }
         }
 
-        let dir = self.store.game_dir(&inst.id);
         let mut names = vec![];
         // Dépendances d'abord : une coupure ne laisse pas un mod sans ce dont il a besoin.
         let total = plan.len() as f64;
@@ -342,69 +423,95 @@ impl Launcher {
             // Un seul avancement pour l'ensemble : un pack peut compter une centaine de mods.
             let overall = |p: Progress| on(Progress { ratio: p.ratio.map(|r| (i as f64 + r) / total), ..p });
             let version = pinned.get(&package.full_name).unwrap_or(&package.latest.version_number);
-            let file = format!("{}-{version}.zip", package.full_name);
-            let archive = self.store.cache().join(safe_name(&file)?);
-            self.net.download(&package.download_url(version), &archive, &Checksum::None, &package.title(), &overall).await?;
-            let extracted = self.replace_files(inst, &package.full_name, || {
-                extract(&archive, &dir, inst.loader, backend, &package.full_name, package.is_modpack())
-            });
-            let _ = fs::remove_file(&archive);
-            let files = extracted.with_context(|| format!("Installation de {}", package.title()))?;
-            let entry = InstalledMod {
-                key: package.full_name.clone(),
-                source: Source::Thunderstore,
-                kind: Kind::Mod,
-                name: package.title(),
-                version: version.clone(),
-                icon: Some(package.latest.icon.clone()).filter(|i| !i.is_empty()),
-                url: Some(package.package_url.clone()),
-                files,
-                enabled: true,
-                auto: package.full_name != key,
-                deps: package.latest.dependencies.iter().map(|d| thunderstore::dep_key(d).to_owned()).collect(),
-            };
-            names.push(entry.name.clone());
-            self.register(inst, entry)?;
+            names.push(self.place_thunderstore(inst, package, version, package.full_name != key, &overall).await?);
         }
         names.reverse();
         Ok(Installed { names, missing })
     }
 
+    /// Télécharge et pose une version précise d'un mod, sans ses dépendances. Renvoie son nom.
+    async fn place_thunderstore(
+        &self,
+        inst: &mut Instance,
+        package: &thunderstore::Package,
+        version: &str,
+        auto: bool,
+        on: OnProgress<'_>,
+    ) -> Result<String> {
+        let dir = self.store.game_dir(&inst.id);
+        let backend = inst.backend.unwrap_or(Backend::Il2cpp);
+        let file = format!("{}-{version}.zip", package.full_name);
+        let archive = self.store.cache().join(safe_name(&file)?);
+        self.net.download(&package.download_url(version), &archive, &Checksum::None, &package.title(), on).await?;
+        let extracted = self.replace_files(inst, &package.full_name, || {
+            extract(&archive, &dir, inst.loader, backend, &package.full_name, package.is_modpack())
+        });
+        let _ = fs::remove_file(&archive);
+        let files = extracted.with_context(|| format!("Installation de {}", package.title()))?;
+        let entry = InstalledMod {
+            key: package.full_name.clone(),
+            source: Source::Thunderstore,
+            kind: Kind::Mod,
+            name: package.title(),
+            version: version.to_owned(),
+            icon: Some(package.latest.icon.clone()).filter(|i| !i.is_empty()),
+            url: Some(package.package_url.clone()),
+            files,
+            enabled: true,
+            auto,
+            deps: package.latest.dependencies.iter().map(|d| thunderstore::dep_key(d).to_owned()).collect(),
+        };
+        self.register(inst, entry)?;
+        Ok(package.title())
+    }
+
     async fn install_modrinth(&self, inst: &mut Instance, key: &str, kind: Kind, on: OnProgress<'_>) -> Result<Vec<String>> {
         let plan = modrinth::plan(&self.net, inst, key, kind).await?;
-        let game = self.store.game_dir(&inst.id);
         let mut done = vec![];
         for item in plan.into_iter().rev() {
-            let file = item.version.file()?;
-            let kind = item.project.kind();
-            let rel = format!("{}/{}", kind.folder(), safe_name(&file.filename)?);
-            let staged = self.store.cache().join(format!("mr-{}", item.version.id));
-            self.net.download(&file.url, &staged, &Checksum::Sha512(file.hashes.sha512.clone()), &item.project.title, on).await?;
-            let files = self.replace_files(inst, &item.project.id, || {
-                let dest = game.join(&rel);
-                fs::create_dir_all(dest.parent().unwrap_or(&game))?;
-                fs::copy(&staged, &dest)?;
-                Ok(vec![rel.clone()])
-            });
-            let _ = fs::remove_file(&staged);
-            let entry = InstalledMod {
-                key: item.project.id.clone(),
-                source: Source::Modrinth,
-                kind,
-                name: item.project.title.clone(),
-                version: item.version.version_number.clone(),
-                icon: item.project.icon_url.clone().filter(|i| !i.is_empty()),
-                url: Some(item.project.url()),
-                files: files.with_context(|| format!("Installation de {}", item.project.title))?,
-                enabled: true,
-                auto: item.auto,
-                deps: item.deps,
-            };
-            done.push(entry.name.clone());
-            self.register(inst, entry)?;
+            done.push(self.place_modrinth(inst, &item.project, &item.version, item.auto, on).await?);
         }
         done.reverse();
         Ok(done)
+    }
+
+    /// Télécharge et pose une version précise d'un projet, sans ses dépendances. Renvoie son nom.
+    async fn place_modrinth(
+        &self,
+        inst: &mut Instance,
+        project: &modrinth::Project,
+        version: &modrinth::Version,
+        auto: bool,
+        on: OnProgress<'_>,
+    ) -> Result<String> {
+        let game = self.store.game_dir(&inst.id);
+        let file = version.file()?;
+        let kind = project.kind();
+        let rel = format!("{}/{}", kind.folder(), safe_name(&file.filename)?);
+        let staged = self.store.cache().join(format!("mr-{}", version.id));
+        self.net.download(&file.url, &staged, &Checksum::Sha512(file.hashes.sha512.clone()), &project.title, on).await?;
+        let files = self.replace_files(inst, &project.id, || {
+            let dest = game.join(&rel);
+            fs::create_dir_all(dest.parent().unwrap_or(&game))?;
+            fs::copy(&staged, &dest)?;
+            Ok(vec![rel.clone()])
+        });
+        let _ = fs::remove_file(&staged);
+        let entry = InstalledMod {
+            key: project.id.clone(),
+            source: Source::Modrinth,
+            kind,
+            name: project.title.clone(),
+            version: version.version_number.clone(),
+            icon: project.icon_url.clone().filter(|i| !i.is_empty()),
+            url: Some(project.url()),
+            files: files.with_context(|| format!("Installation de {}", project.title))?,
+            enabled: true,
+            auto,
+            deps: version.required(),
+        };
+        self.register(inst, entry)?;
+        Ok(project.title.clone())
     }
 
     /// Retire les fichiers de l'ancienne version, puis pose les nouveaux.

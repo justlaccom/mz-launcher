@@ -1,6 +1,7 @@
-import { FolderOpen } from 'lucide-react'
+import { FolderOpen, Share2 } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { api, GAMES, LOADERS, type Instance } from '../api'
+import { shareInstance } from '../share'
 import { Button, Dialog, field } from './kit'
 
 type Props = { instance: Instance; locked: boolean; notify: (text: string, error?: boolean) => void; onRenamed: () => void; onDeleted: () => void }
@@ -36,6 +37,9 @@ export function InstanceSettings({ instance, locked, notify, onRenamed, onDelete
       <Row title="Chargeur de mods">{LOADERS[instance.loader]} {instance.loader_version}</Row>
       <Row title="Dossier" help={minecraft ? 'Mods, réglages et mondes de cet environnement.' : 'Mods et réglages de cet environnement.'}>
         <Button onClick={() => api.openFolder(instance.id).catch((e) => notify(String(e), true))}><FolderOpen size={14} /> Ouvrir le dossier</Button>
+      </Row>
+      <Row title="Partage" help="Un fichier avec la liste des mods et leurs versions, pour qu'un ami ait les mêmes. Les réglages des mods n'y sont pas.">
+        <Button onClick={() => shareInstance(instance, notify)}><Share2 size={14} /> Partager l'environnement</Button>
       </Row>
       <Row title="Suppression" help={minecraft ? 'Efface aussi les mondes de cet environnement.' : 'Le jeu installé par Steam et tes sauvegardes ne sont pas concernés.'}>
         <Button look="danger" disabled={locked} onClick={() => setConfirming(true)}>Supprimer l'environnement</Button>
