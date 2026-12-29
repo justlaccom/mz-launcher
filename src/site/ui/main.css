@@ -1,25 +1,12 @@
 @import "tailwindcss";
 @import "../../shared/theme.css";
-@source "../../shared";
 
-@font-face {
-  font-family: "Dela Gothic One";
-  src: url("@fontsource/dela-gothic-one/files/dela-gothic-one-latin-400-normal.woff2") format("woff2");
-  font-display: swap;
-}
-@font-face {
-  font-family: "M PLUS 2 Variable";
-  src: url("@fontsource-variable/m-plus-2/files/m-plus-2-latin-wght-normal.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-display: swap;
-}
-
-/* La cartouche entre dans la console au chargement, puis à chaque changement de jeu. */
-@keyframes insert {
-  from {
-    transform: translateY(-12%);
+@layer base {
+  html {
+    scroll-behavior: smooth;
   }
-}
-.insert {
-  animation: insert 620ms var(--ease-slot);
+  body {
+    font-size: 16px;
+    line-height: 1.6;
+  }
 }

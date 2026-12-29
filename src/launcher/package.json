@@ -1,15 +1,13 @@
 {
   "name": "mz-launcher",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
-    "@fontsource-variable/m-plus-2": "^5.2.0",
-    "@fontsource/dela-gothic-one": "^5.2.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.0.0",
     "@tauri-apps/plugin-opener": "^2.0.0",

@@ -1,14 +1,18 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { Check, Download, ExternalLink, Search } from 'lucide-react'
+import { Check, ExternalLink } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, KINDS, plural, type Instance, type Kind, type Progress, type SearchItem, type Sort } from '../api'
-import { Button, field, IconButton, ModIcon, Segmented } from './kit'
+import { Button, field, IconButton, ModIcon, Notice, SearchField, Segmented, Table, td, th } from './kit'
 
 const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 })
+const day = (iso: string) => {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('fr-FR')
+}
 
-type Props = { instance: Instance; tasks: Record<string, Progress | undefined>; locked: boolean; onInstall: (item: { key: string; name: string }, kind: Kind) => void }
+type Props = { instance: Instance; taskOf: (key: string) => Progress | undefined; locked: boolean; onInstall: (item: { key: string; name: string }, kind: Kind) => void }
 
-export function Catalog({ instance, tasks, locked, onInstall }: Props) {
+export function Catalog({ instance, taskOf, locked, onInstall }: Props) {
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<Kind>('mod')
   const [sort, setSort] = useState<Sort>('downloads')
@@ -52,15 +56,16 @@ export function Catalog({ instance, tasks, locked, onInstall }: Props) {
 
   const needsIris = kind === 'shader' && !instance.mods.some((m) => /iris|oculus|optifine/i.test(m.name))
 
+  function search(text: string) {
+    setQuery(text)
+    if (text && !query) setSort('relevance')
+  }
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-3 pb-4">
+    <>
+      <div className="flex flex-wrap items-center gap-2 px-5 pt-3 pb-1">
         {instance.game === 'minecraft' && <Segmented label="Type de contenu" value={kind} options={Object.entries(KINDS) as [Kind, string][]} onChange={setKind} />}
-        <label className="relative min-w-48 flex-1">
-          <span className="sr-only">Rechercher</span>
-          <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-soft" />
-          <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); if (e.target.value && !query) setSort('relevance') }} placeholder="Rechercher" className={`${field} pl-9`} />
-        </label>
+        <SearchField value={query} onChange={search} placeholder="Rechercher un mod" />
         <label>
           <span className="sr-only">Trier par</span>
           <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className={field}>
@@ -70,58 +75,67 @@ export function Catalog({ instance, tasks, locked, onInstall }: Props) {
           </select>
         </label>
       </div>
-
-      <div className="-mr-4 min-h-0 flex-1 overflow-y-auto pr-4 pb-8">
-        {needsIris && <p className="mb-3 rounded-lg bg-raised p-3 text-sm">Les shaders ont besoin d'un mod comme Iris pour fonctionner. Cherche « Iris » dans les mods et installe-le.</p>}
-        {error ? (
-          <div role="alert" className="py-10 text-center">
-            <p className="mb-4 text-soft select-text">{error}</p>
-            <Button onClick={() => { setError(''); setAttempt((n) => n + 1) }}>Réessayer</Button>
-          </div>
-        ) : total === 0 ? (
-          <p className="py-10 text-center text-soft">Aucun résultat{query && ` pour « ${query} »`}. Essaie un autre mot, en anglais de préférence.</p>
-        ) : (
-          <ul className={`divide-y divide-edge/60 transition-opacity ${total === null ? 'opacity-50' : ''}`} aria-busy={total === null}>
-            {items.map((item) => {
-              const installed = instance.mods.some((m) => m.key === item.key)
-              const task = tasks[item.key]
-              return (
-                <li key={item.key} className="flex items-center gap-4 py-3">
-                  <ModIcon src={item.icon} name={item.name} />
-                  <div className="min-w-0 flex-1">
-                    <p className="flex items-baseline gap-2">
-                      <span className="truncate font-bold">{item.name}</span>
-                      <span className="shrink-0 text-xs text-soft">par {item.author}</span>
-                    </p>
-                    <p className="line-clamp-1 text-sm text-soft">{item.description}</p>
-                    <p className="text-xs text-soft">
-                      {compact.format(item.downloads)} téléchargements
-                      {item.other_backend && <span className="ml-3 font-bold text-alert">Prévu pour la version {instance.backend === 'mono' ? 'IL2CPP' : 'Mono'} du jeu</span>}
-                    </p>
+      {needsIris && <Notice className="mx-5 my-2">Les shaders ont besoin d'un mod comme Iris pour fonctionner. Cherche « Iris » dans les mods et installe-le.</Notice>}
+      {error ? (
+        <div role="alert" className="m-auto max-w-md pb-16 text-center">
+          <p className="mb-4 text-soft select-text">{error}</p>
+          <Button onClick={() => { setError(''); setAttempt((n) => n + 1) }}>Réessayer</Button>
+        </div>
+      ) : total === 0 ? (
+        <p className="m-auto pb-16 text-soft">Aucun résultat{query && ` pour « ${query} »`}. Essaie un autre mot, en anglais de préférence.</p>
+      ) : (
+        <Table
+          busy={total === null}
+          head={
+            <tr>
+              <th className={th}>Nom</th>
+              <th className={`${th} text-right`}>Téléchargements</th>
+              <th className={`${th} max-[960px]:hidden`}>Mis à jour</th>
+              <th className={th}><span className="sr-only">Actions</span></th>
+            </tr>
+          }
+        >
+          {items.map((item) => {
+            const installed = instance.mods.some((m) => m.key === item.key)
+            const task = taskOf(item.key)
+            return (
+              <tr key={item.key} className="transition-colors duration-100 hover:bg-raised/60">
+                <td className={`${td} w-full max-w-0`}>
+                  <div className="flex items-center gap-3">
+                    <ModIcon src={item.icon} name={item.name} className="size-10" />
+                    <div className="min-w-0">
+                      <p className="truncate"><span className="font-semibold">{item.name}</span> <span className="ml-1 text-xs text-soft">{item.author}</span></p>
+                      <p className="truncate text-soft" title={item.description}>{item.description}</p>
+                      {item.other_backend && <p className="text-xs text-alert">Prévu pour la version {instance.backend === 'mono' ? 'IL2CPP' : 'Mono'} du jeu</p>}
+                    </div>
                   </div>
-                  <IconButton label={`Voir la page de ${item.name}`} onClick={() => openUrl(item.url)}>
-                    <ExternalLink size={16} />
-                  </IconButton>
-                  {installed ? (
-                    <span className="flex w-28 items-center justify-center gap-1.5 text-sm font-bold text-soft">
-                      <Check size={16} /> Installé
-                    </span>
-                  ) : (
-                    <Button onClick={() => onInstall(item, kind)} disabled={!!task || locked} className="w-28 !px-2">
-                      {task ? (task.ratio !== null ? `${Math.round(task.ratio * 100)} %` : 'En cours') : (<><Download size={16} /> Installer</>)}
-                    </Button>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-        {total !== null && !error && items.length < total && (
-          <div className="pt-5 text-center">
-            <Button onClick={loadMore} disabled={more}>{more ? 'Chargement' : `Afficher plus (${plural(total - items.length, 'restant')})`}</Button>
-          </div>
-        )}
-      </div>
-    </div>
+                </td>
+                <td className={`${td} text-right whitespace-nowrap text-soft tabular-nums`}>{compact.format(item.downloads)}</td>
+                <td className={`${td} whitespace-nowrap text-soft tabular-nums max-[960px]:hidden`}>{day(item.updated)}</td>
+                <td className={td}>
+                  <div className="flex items-center justify-end gap-1">
+                    <IconButton label={`Voir la page de ${item.name}`} onClick={() => openUrl(item.url)}><ExternalLink size={14} /></IconButton>
+                    {installed ? (
+                      <span className="flex w-24 items-center justify-center gap-1.5 text-soft"><Check size={14} className="text-[#4cc27e]" /> Installé</span>
+                    ) : (
+                      <Button onClick={() => onInstall(item, kind)} disabled={!!task || locked} className="w-24 !px-0">
+                        {task ? (task.ratio !== null ? `${Math.round(task.ratio * 100)} %` : 'En cours') : 'Installer'}
+                      </Button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            )
+          })}
+          {total !== null && items.length < total && (
+            <tr>
+              <td colSpan={4} className="py-4 text-center">
+                <Button onClick={loadMore} disabled={more}>{more ? 'Chargement' : `Afficher plus (${plural(total - items.length, 'restant')})`}</Button>
+              </td>
+            </tr>
+          )}
+        </Table>
+      )}
+    </>
   )
 }

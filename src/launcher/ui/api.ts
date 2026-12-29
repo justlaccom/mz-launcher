@@ -80,7 +80,11 @@ export const LOADERS: Record<Loader, string> = {
   neoforge: 'NeoForge',
   forge: 'Forge',
 }
-export const GAMES: Record<Game, string> = { schedule1: 'Schedule I', minecraft: 'Minecraft' }
+/** `steam` : identifiant Steam, qui donne l'illustration du jeu. `focus` : le point à cadrer dans les petites icônes. */
+export const GAMES: Record<Game, { name: string; steam?: number; focus?: string }> = {
+  schedule1: { name: 'Schedule I', steam: 3164500, focus: '92% 14%' },
+  minecraft: { name: 'Minecraft' },
+}
 export const KINDS: Record<Kind, string> = { mod: 'Mods', resourcepack: 'Packs de ressources', shader: 'Shaders' }
 
 export const detail = (i: Pick<Instance, 'game' | 'game_version' | 'loader'>) =>

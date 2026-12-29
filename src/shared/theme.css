@@ -1,49 +1,36 @@
-/* Couleurs du plastique des consoles 16 bits : coque gris lavande, boutons violets, encre profonde. */
+/* Gris neutres, une seule couleur d'accent, et des couleurs d'état qui ont toujours le même sens. */
 @theme {
-  --font-display: "Dela Gothic One", "Arial Black", sans-serif;
-  --font-sans: "M PLUS 2 Variable", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 
-  --color-shell: var(--shell);
-  --color-raised: var(--raised);
-  --color-sunken: var(--sunken);
-  --color-edge: var(--edge);
-  --color-ink: var(--ink);
-  --color-soft: var(--soft);
-  --color-violet: var(--violet);
-  --color-violet-deep: var(--violet-deep);
-  --color-violet-ink: var(--violet-ink);
-  --color-alert: var(--alert);
-
-  --ease-slot: cubic-bezier(0.3, 1.25, 0.5, 1);
-}
-
-:root {
-  color-scheme: light;
-  --shell: #d5d3dd;
-  --raised: #e9e7f0;
-  --sunken: #c4c1cf;
-  --edge: #aeaabd;
-  --ink: #241e42;
-  --soft: #544d70;
-  --violet: #5546a6;
-  --violet-deep: #3a2f7d;
-  --violet-ink: #4a3c98;
-  --alert: #a32650;
+  --color-ground: #0e0f10;
+  --color-panel: #1a1b1e;
+  --color-raised: #27292d;
+  --color-hover: #303338;
+  --color-line: #303237;
+  --color-ink: #f2f2f3;
+  --color-soft: #a4a7ae;
+  --color-accent: #6ea8fe;
+  --color-ok: #2b8a53;
+  --color-warn: #e3a53f;
+  --color-danger: #c93c48;
+  --color-alert: #ff8d96;
 }
 
 @layer base {
+  :root {
+    color-scheme: dark;
+  }
   body {
-    background: var(--shell);
-    color: var(--ink);
+    background: var(--color-ground);
+    color: var(--color-ink);
     font-family: var(--font-sans);
-    -webkit-font-smoothing: antialiased;
   }
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--edge) transparent;
+    scrollbar-color: #45484f transparent;
   }
   :focus-visible {
-    outline: 3px solid var(--violet);
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
   button:not(:disabled),

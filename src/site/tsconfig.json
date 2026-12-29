@@ -11,12 +11,7 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["vite/client"],
-    "paths": {
-      "@shared/*": ["../shared/*"],
-      "react": ["./node_modules/@types/react"],
-      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"]
-    }
+    "types": ["vite/client"]
   },
-  "include": ["ui", "../shared"]
+  "include": ["ui"]
 }

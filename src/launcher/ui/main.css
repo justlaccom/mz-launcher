@@ -1,34 +1,5 @@
 @import "tailwindcss";
 @import "../../shared/theme.css";
-@source "../../shared";
-
-@font-face {
-  font-family: "Dela Gothic One";
-  src: url("@fontsource/dela-gothic-one/files/dela-gothic-one-latin-400-normal.woff2") format("woff2");
-  font-display: block;
-}
-@font-face {
-  font-family: "M PLUS 2 Variable";
-  src: url("@fontsource-variable/m-plus-2/files/m-plus-2-latin-wght-normal.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-display: block;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --shell: #2d293d;
-    --raised: #3b364f;
-    --sunken: #231f31;
-    --edge: #57506f;
-    --ink: #f0eef7;
-    --soft: #bab4d0;
-    --violet: #7565cf;
-    --violet-deep: #51439f;
-    --violet-ink: #c3b9ff;
-    --alert: #ff9db8;
-  }
-}
 
 @layer base {
   html,
@@ -39,28 +10,22 @@
   body {
     overflow: hidden;
     user-select: none;
+    font-size: 13px;
+    line-height: 1.45;
   }
   input {
     user-select: text;
   }
 }
 
-/* La cartouche descend dans la console au lancement et y reste tant que le jeu tourne. */
-.slot-cartridge {
-  transition: transform 520ms var(--ease-slot);
-}
-.slot-cartridge[data-inserted="true"] {
-  transform: translateY(42%);
-}
-
-@keyframes pop {
+@keyframes appear {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
 }
-.pop {
-  animation: pop 180ms ease-out;
+.appear {
+  animation: appear 140ms ease-out;
 }
 @keyframes sweep {
   from {

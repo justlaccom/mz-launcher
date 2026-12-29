@@ -1,94 +1,126 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { ExternalLink, FilePlus2, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ExternalLink, FilePlus2, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { KINDS, type InstalledMod, type Instance, type Kind, type Progress } from '../api'
-import { Button, Dialog, IconButton, ModIcon, Switch } from './kit'
+import { type InstalledMod, type Instance, type Kind, type Progress } from '../api'
+import { Button, Dialog, IconButton, ModIcon, SearchField, Switch, Table, td, th } from './kit'
 
 type Props = {
   instance: Instance
   updates: Record<string, string>
-  tasks: Record<string, Progress | undefined>
+  taskOf: (key: string) => Progress | undefined
   locked: boolean
-  onUpdate: (mods: InstalledMod[]) => void
+  onUpdate: (mod: InstalledMod) => void
   onToggle: (mod: InstalledMod, enabled: boolean) => void
   onRemove: (mod: InstalledMod) => void
   onImport: () => void
   onCatalog: () => void
 }
 
-export function Installed({ instance, updates, tasks, locked, onUpdate, onToggle, onRemove, onImport, onCatalog }: Props) {
+type Column = 'enabled' | 'name' | 'kind'
+const KIND: Record<Kind, string> = { mod: 'Mod', resourcepack: 'Pack de ressources', shader: 'Shader' }
+const SOURCE = { thunderstore: 'Thunderstore', modrinth: 'Modrinth', local: 'Fichier' }
+
+const compare: Record<Column, (a: InstalledMod, b: InstalledMod) => number> = {
+  enabled: (a, b) => Number(b.enabled) - Number(a.enabled),
+  name: () => 0,
+  kind: (a, b) => KIND[a.kind].localeCompare(KIND[b.kind]),
+}
+
+export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggle, onRemove, onImport, onCatalog }: Props) {
   const [removing, setRemoving] = useState<InstalledMod | null>(null)
+  const [filter, setFilter] = useState('')
+  const [sort, setSort] = useState<{ by: Column; down: boolean }>({ by: 'name', down: false })
   const { mods } = instance
-  const outdated = mods.filter((m) => updates[m.key])
+  const minecraft = instance.game === 'minecraft'
   const usedBy = (m: InstalledMod) => mods.filter((o) => o.deps.includes(m.key))
-  const updating = outdated.some((m) => tasks[m.key])
 
   if (!mods.length)
     return (
-      <div className="grid flex-1 place-content-center justify-items-center gap-4 pb-16 text-center">
-        <p className="max-w-sm text-soft">
-          Cet environnement est prêt, sans aucun mod. Choisis-en dans le catalogue, ou dépose ici un fichier {instance.game === 'minecraft' ? '.jar ou .zip' : '.zip ou .dll'}.
-        </p>
-        <div className="flex gap-3">
+      <div className="m-auto flex max-w-sm flex-col items-center gap-4 pb-16 text-center">
+        <p className="text-soft">Aucun mod installé. Choisis-en dans le catalogue, ou dépose ici un fichier {minecraft ? '.jar ou .zip' : '.zip ou .dll'}.</p>
+        <div className="flex gap-2">
           <Button look="primary" onClick={onCatalog}>Ouvrir le catalogue</Button>
-          <Button onClick={onImport} disabled={locked}><FilePlus2 size={16} /> Choisir un fichier</Button>
+          <Button onClick={onImport} disabled={locked}><FilePlus2 size={14} /> Choisir un fichier</Button>
         </div>
       </div>
     )
 
-  const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => mods.some((m) => m.kind === k))
+  const shown = mods
+    .filter((m) => m.name.toLowerCase().includes(filter.trim().toLowerCase()))
+    .sort((a, b) => (compare[sort.by](a, b) || a.name.localeCompare(b.name)) * (sort.down ? -1 : 1))
+
+  const heading = (by: Column, text: string, className = '') => {
+    const active = sort.by === by
+    const Arrow = sort.down ? ArrowUp : ArrowDown
+    return (
+      <th className={`${th} ${className}`} aria-sort={active ? (sort.down ? 'descending' : 'ascending') : undefined}>
+        <button type="button" onClick={() => setSort({ by, down: active && !sort.down })} className="inline-flex items-center gap-1 hover:text-ink">
+          {text} {active && <Arrow size={12} />}
+        </button>
+      </th>
+    )
+  }
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap gap-3 pb-4">
-        <Button onClick={onImport} disabled={locked}><FilePlus2 size={16} /> Ajouter un fichier</Button>
-        {outdated.length > 0 && (
-          <Button look="primary" onClick={() => onUpdate(outdated)} disabled={locked || updating}>
-            <RefreshCw size={16} /> {updating ? 'Mise à jour en cours' : outdated.length > 1 ? `Mettre à jour les ${outdated.length} mods` : 'Mettre à jour 1 mod'}
-          </Button>
-        )}
-      </div>
-      <div className="-mr-4 min-h-0 flex-1 overflow-y-auto pr-4 pb-8">
-        {kinds.map((kind) => (
-          <section key={kind} className="mb-6">
-            {kinds.length > 1 && <h3 className="mb-1 font-bold">{KINDS[kind]}</h3>}
-            <ul className="divide-y divide-edge/60">
-              {mods.filter((m) => m.kind === kind).sort((a, b) => a.name.localeCompare(b.name)).map((m) => (
-                <li key={m.key} className="flex items-center gap-4 py-3">
-                  <div className={`flex min-w-0 flex-1 items-center gap-4 ${m.enabled ? '' : 'opacity-55'}`}>
-                    <ModIcon src={m.icon} name={m.name} />
-                    <div className="min-w-0">
-                      <p className="truncate font-bold">{m.name}</p>
-                      <p className="truncate text-sm text-soft">
-                        {m.source === 'local' ? 'Fichier ajouté à la main' : `Version ${m.version}`}
-                        {updates[m.key] && <span className="font-bold text-violet-ink">, {updates[m.key]} disponible</span>}
-                        {m.auto && usedBy(m).length > 0 && `, nécessaire à ${usedBy(m).map((o) => o.name).join(', ')}`}
-                      </p>
-                    </div>
-                  </div>
-                  {updates[m.key] && (
-                    <Button onClick={() => onUpdate([m])} disabled={!!tasks[m.key] || locked}>{tasks[m.key] ? 'En cours' : 'Mettre à jour'}</Button>
-                  )}
-                  {m.url && <IconButton label={`Voir la page de ${m.name}`} onClick={() => openUrl(m.url!)}><ExternalLink size={16} /></IconButton>}
-                  <IconButton label={`Retirer ${m.name}`} disabled={locked} onClick={() => (m.source === 'local' || usedBy(m).length ? setRemoving(m) : onRemove(m))}><Trash2 size={16} /></IconButton>
-                  <Switch label={`Activer ${m.name}`} checked={m.enabled} disabled={locked} onChange={(v) => onToggle(m, v)} />
-                </li>
-              ))}
-            </ul>
-          </section>
+    <>
+      <div className="flex px-5 pt-3 pb-1"><SearchField value={filter} onChange={setFilter} placeholder="Filtrer les mods installés" /></div>
+      <Table
+        head={
+          <tr>
+            {heading('enabled', 'Actif', 'w-20')}
+            {heading('name', 'Nom')}
+            {minecraft && heading('kind', 'Type')}
+            <th className={th}>Version</th>
+            <th className={th}>Source</th>
+            <th className={`${th} w-24`}><span className="sr-only">Actions</span></th>
+          </tr>
+        }
+      >
+        {shown.map((m) => (
+          <tr key={m.key} className="transition-colors duration-100 hover:bg-raised/60">
+            <td className={td}><Switch label={`Activer ${m.name}`} checked={m.enabled} disabled={locked} onChange={(v) => onToggle(m, v)} /></td>
+            <td className={`${td} w-full max-w-0`}>
+              <div className={`flex items-center gap-3 ${m.enabled ? '' : 'opacity-55'}`}>
+                <ModIcon src={m.icon} name={m.name} />
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{m.name}</p>
+                  {m.auto && usedBy(m).length > 0 && <p className="truncate text-xs text-soft">Nécessaire à {usedBy(m).map((o) => o.name).join(', ')}</p>}
+                </div>
+              </div>
+            </td>
+            {minecraft && <td className={`${td} whitespace-nowrap text-soft`}>{KIND[m.kind]}</td>}
+            <td className={`${td} whitespace-nowrap text-soft tabular-nums`}>
+              {updates[m.key] ? (
+                <Button onClick={() => onUpdate(m)} disabled={!!taskOf(m.key) || locked} title={`Version installée : ${m.version}`} className="!h-7 !px-2 text-warn">
+                  {taskOf(m.key) ? 'Mise à jour' : `Passer à ${updates[m.key]}`}
+                </Button>
+              ) : (
+                <span className="block max-w-36 truncate" title={m.version}>{m.source === 'local' ? '' : m.version}</span>
+              )}
+            </td>
+            <td className={`${td} text-soft`}>{SOURCE[m.source]}</td>
+            <td className={td}>
+              <div className="flex justify-end">
+                {m.url && <IconButton label={`Voir la page de ${m.name}`} onClick={() => openUrl(m.url!)}><ExternalLink size={14} /></IconButton>}
+                <IconButton label={`Retirer ${m.name}`} disabled={locked} onClick={() => (m.source === 'local' || usedBy(m).length ? setRemoving(m) : onRemove(m))}><Trash2 size={14} /></IconButton>
+              </div>
+            </td>
+          </tr>
         ))}
-      </div>
+        {!shown.length && <tr><td colSpan={6} className="py-10 text-center text-soft">Aucun mod installé ne correspond à « {filter} ».</td></tr>}
+      </Table>
       {removing && (
         <Dialog title={`Retirer ${removing.name} ?`} onClose={() => setRemoving(null)}>
-          <p className="mb-6 text-soft">
+          <p className="mb-5 text-soft">
             {usedBy(removing).length > 0 && `${usedBy(removing).map((o) => o.name).join(', ')} en a besoin et risque de ne plus fonctionner. `}
             {removing.source === 'local' && "Ce fichier ne vient pas du catalogue : garde l'original si tu veux le remettre plus tard."}
           </p>
-          <div className="flex justify-end gap-3">
+          <div className="flex justify-end gap-2">
             <Button onClick={() => setRemoving(null)}>Annuler</Button>
             <Button look="danger" onClick={() => { onRemove(removing); setRemoving(null) }}>Retirer</Button>
           </div>
         </Dialog>
       )}
-    </div>
+    </>
   )
 }

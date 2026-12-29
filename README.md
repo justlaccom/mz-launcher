@@ -4,7 +4,7 @@ Des environnements de mods séparés pour **Schedule I** et **Minecraft**, cré�
 
 [Télécharger](https://github.com/justlaccom/mz-launcher/releases/latest/download/MzLauncher-Setup.exe) | [Site](https://mz.laccom.net)
 
-![Le catalogue de mods d'un environnement](docs/catalogue.png)
+![Les mods installés dans un environnement](docs/mods.png)
 
 *English: a Windows mod launcher that keeps each modded setup of Schedule I and Minecraft in its own isolated environment. The interface is in French; contributions to translate it are welcome.*
 
@@ -54,7 +54,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build sit
 | `src/launcher/core` | Cœur en Rust : jeux, chargeurs, catalogues, installation des mods |
 | `src/launcher/src-tauri` | Fenêtre et commandes Tauri |
 | `src/launcher/ui` | Interface React et Tailwind CSS |
-| `src/shared` | Cartouche, couleurs et logo, communs au launcher et au site |
+| `src/shared` | Couleurs et logo, communs au launcher et au site |
 | `src/site` | Site mz.laccom.net |
 
 Pour essayer une version sans toucher à tes vrais dossiers, définis `MZ_DATA_DIR` et `MZ_MINECRAFT_DIR` avant de lancer l'application.

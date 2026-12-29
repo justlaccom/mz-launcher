@@ -1,13 +1,15 @@
-import { Cartridge } from '@shared/Cartridge'
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, detail, GAMES, LOADERS, type AppState, type Game, type Instance, type Loader, type Progress } from '../api'
-import { Button, Dialog, field, ProgressBar, Segmented } from './kit'
+import { api, GAMES, LOADERS, type AppState, type Game, type Instance, type Loader, type Progress } from '../api'
+import { GameArt } from './GameArt'
+import { Button, Dialog, field, LinkButton, Notice, ProgressBar, Segmented } from './kit'
 
 const MC_LOADERS: Loader[] = ['fabric', 'neoforge', 'forge', 'quilt']
 const TASK = 'create'
 
-export function CreateDialog({ state, progress, onClose, onCreated, onSettings }: { state: AppState; progress?: Progress; onClose: () => void; onCreated: (i: Instance) => void; onSettings: () => void }) {
-  const [game, setGame] = useState<Game>(state.schedule_dir ? 'schedule1' : 'minecraft')
+type Props = { state: AppState; initialGame?: Game; progress?: Progress; onClose: () => void; onCreated: (i: Instance) => void; onGames: () => void }
+
+export function CreateDialog({ state, initialGame, progress, onClose, onCreated, onGames }: Props) {
+  const [game, setGame] = useState<Game>(initialGame ?? (state.schedule_dir ? 'schedule1' : 'minecraft'))
   const [name, setName] = useState('')
   const [mcLoader, setMcLoader] = useState<Loader>('fabric')
   const [versions, setVersions] = useState<string[]>([])
@@ -50,27 +52,34 @@ export function CreateDialog({ state, progress, onClose, onCreated, onSettings }
     }
   }
 
+  const title = 'mb-1.5 block font-semibold'
   return (
     <Dialog title="Nouvel environnement" onClose={onClose} busy={busy} wide>
-      <form onSubmit={submit} className="grid gap-8 sm:grid-cols-[220px_1fr]">
-        <Cartridge game={game} name={name.trim() || fallback} detail={detail({ game, loader, game_version: version })} className="hidden self-start sm:block" />
-        <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
+      <form onSubmit={submit}>
+        <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
           <div>
-            <p className="mb-1.5 text-sm font-bold">Jeu</p>
-            <Segmented label="Jeu" value={game} options={Object.entries(GAMES) as [Game, string][]} onChange={setGame} />
+            <p className={title}>Jeu</p>
+            <div role="radiogroup" aria-label="Jeu" className="grid grid-cols-2 gap-2">
+              {(Object.keys(GAMES) as Game[]).map((g) => (
+                <button key={g} type="button" role="radio" aria-checked={game === g} onClick={() => setGame(g)} className={`flex items-center gap-3 rounded border p-2 text-left font-semibold transition-colors duration-100 ${game === g ? 'border-ink bg-raised' : 'border-line text-soft hover:border-soft hover:text-ink'}`}>
+                  <GameArt icon game={g} className="size-12 rounded" />
+                  {GAMES[g].name}
+                </button>
+              ))}
+            </div>
           </div>
           <label className="block">
-            <span className="mb-1.5 block text-sm font-bold">Nom</span>
+            <span className={title}>Nom</span>
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={fallback} maxLength={40} className={field} />
           </label>
           {game === 'minecraft' && (
             <div>
-              <p className="mb-1.5 text-sm font-bold">Chargeur de mods</p>
+              <p className={title}>Chargeur de mods</p>
               <Segmented label="Chargeur de mods" value={mcLoader} options={MC_LOADERS.map((l) => [l, LOADERS[l]])} onChange={setMcLoader} />
             </div>
           )}
           <label className="block">
-            <span className="mb-1.5 block text-sm font-bold">{game === 'minecraft' ? 'Version de Minecraft' : 'Version de MelonLoader'}</span>
+            <span className={title}>{game === 'minecraft' ? 'Version de Minecraft' : 'Version de MelonLoader'}</span>
             <select value={version} onChange={(e) => setVersion(e.target.value)} disabled={!versions.length} className={field}>
               {!versions.length && <option value="">Chargement des versions</option>}
               {versions.map((v, i) => (
@@ -82,25 +91,19 @@ export function CreateDialog({ state, progress, onClose, onCreated, onSettings }
             </select>
           </label>
           {missingGame && (
-            <p className="rounded-lg bg-raised p-3 text-sm">
-              Schedule I n'a pas été trouvé dans tes bibliothèques Steam.{' '}
-              <button type="button" onClick={onSettings} className="font-bold text-violet-ink underline">
-                Indiquer son dossier
-              </button>
-            </p>
+            <Notice>
+              Schedule I n'a pas été trouvé dans tes bibliothèques Steam. <LinkButton onClick={onGames}>Indiquer son dossier</LinkButton>
+            </Notice>
           )}
-          {error && (
-            <p role="alert" className="text-sm font-medium text-alert select-text">
-              {error}
-            </p>
-          )}
-          <div className="mt-auto min-h-11">
+          {error && <p role="alert" className="text-alert select-text">{error}</p>}
+          <div className="mt-1 flex min-h-9 items-center justify-end gap-2">
             {busy ? (
-              <ProgressBar progress={progress} />
+              <div className="flex-1"><ProgressBar progress={progress} /></div>
             ) : (
-              <Button look="primary" type="submit" disabled={!version || missingGame} className="w-full">
-                Créer l'environnement
-              </Button>
+              <>
+                <Button onClick={onClose}>Annuler</Button>
+                <Button look="primary" type="submit" disabled={!version || missingGame}>Créer l'environnement</Button>
+              </>
             )}
           </div>
         </fieldset>

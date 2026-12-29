@@ -1,25 +1,47 @@
-import { X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import type { Progress } from '../api'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'primary' | 'plain' | 'quiet' | 'danger' }
 
 const LOOKS = {
-  primary: 'bg-violet text-white shadow-[0_3px_0_var(--violet-deep)] active:translate-y-[3px] active:shadow-none',
-  plain: 'bg-raised text-ink shadow-[0_3px_0_var(--edge)] active:translate-y-[3px] active:shadow-none',
-  danger: 'bg-[#a32650] text-white shadow-[0_3px_0_#6d1433] active:translate-y-[3px] active:shadow-none',
-  quiet: 'text-violet-ink hover:bg-raised',
+  primary: 'bg-ink text-ground hover:bg-white',
+  plain: 'bg-raised text-ink hover:bg-hover',
+  danger: 'bg-danger text-white hover:bg-[#b5333f]',
+  quiet: 'text-soft hover:bg-raised hover:text-ink',
 }
 
 export function Button({ look = 'plain', className = '', ...props }: ButtonProps) {
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold transition-[transform,box-shadow,background-color] duration-100 disabled:pointer-events-none disabled:opacity-50 ${LOOKS[look]} ${className}`}
+      className={`inline-flex h-8 items-center justify-center gap-2 rounded px-3 font-semibold whitespace-nowrap transition-colors duration-100 disabled:cursor-default disabled:opacity-45 ${LOOKS[look]} ${className}`}
       {...props}
     />
   )
 }
+
+export function LinkButton(props: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" className="font-semibold text-accent hover:underline" {...props} />
+}
+
+export function Notice({ className = '', children }: { className?: string; children: ReactNode }) {
+  return <p className={`rounded border-l-2 border-warn bg-raised px-3 py-2 ${className}`}>{children}</p>
+}
+
+/** Tableau dont l'en-tête reste visible au défilement. */
+export function Table({ head, children, busy }: { head: ReactNode; children: ReactNode; busy?: boolean }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <table className="w-full border-separate border-spacing-0">
+        <thead className="sticky top-0 z-20 bg-panel">{head}</thead>
+        <tbody aria-busy={busy} className={`transition-opacity ${busy ? 'opacity-50' : ''}`}>{children}</tbody>
+      </table>
+    </div>
+  )
+}
+export const th = 'border-b border-line px-3 py-2 text-left text-xs font-semibold text-soft first:pl-5 last:pr-5'
+export const td = 'border-b border-line/60 px-3 py-2 first:pl-5 last:pr-5'
 
 export function IconButton({ label, className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
@@ -27,7 +49,7 @@ export function IconButton({ label, className = '', ...props }: ButtonHTMLAttrib
       type="button"
       aria-label={label}
       title={label}
-      className={`grid size-9 shrink-0 place-items-center rounded-lg text-soft hover:bg-sunken hover:text-ink disabled:opacity-40 ${className}`}
+      className={`grid size-8 shrink-0 place-items-center rounded text-soft transition-colors duration-100 hover:bg-hover hover:text-ink disabled:opacity-40 ${className}`}
       {...props}
     />
   )
@@ -46,10 +68,10 @@ export function Dialog({ title, onClose, busy, wide, children }: { title: string
         e.preventDefault()
         if (!busy) onClose()
       }}
-      className={`pop m-auto max-h-[92vh] w-full overflow-y-auto rounded-2xl bg-shell p-6 text-ink backdrop:bg-[#17132b]/60 ${wide ? 'max-w-3xl' : 'max-w-md'}`}
+      className={`appear m-auto max-h-[92vh] w-full overflow-y-auto rounded-md border border-line bg-panel p-5 text-ink backdrop:bg-black/60 ${wide ? 'max-w-xl' : 'max-w-md'}`}
     >
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <h2 className="font-display text-xl leading-tight">{title}</h2>
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <h2 className="text-base font-semibold">{title}</h2>
         <IconButton label="Fermer" onClick={onClose} disabled={busy} className="-mt-1 -mr-2">
           <X size={18} />
         </IconButton>
@@ -63,15 +85,15 @@ export function ProgressBar({ progress }: { progress?: Progress }) {
   const ratio = progress?.ratio ?? null
   return (
     <div role="status">
-      <div className="mb-1.5 flex justify-between gap-3 text-sm">
+      <div className="mb-1.5 flex justify-between gap-3">
         <span className="truncate">{progress?.label ?? 'Démarrage'}</span>
         {ratio !== null && <span className="tabular-nums">{Math.round(ratio * 100)} %</span>}
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-sunken">
+      <div className="h-1.5 overflow-hidden rounded-full bg-raised">
         {ratio === null ? (
-          <div className="sweep h-full w-1/3 rounded-full bg-violet" />
+          <div className="sweep h-full w-1/3 rounded-full bg-accent" />
         ) : (
-          <div className="h-full rounded-full bg-violet transition-[width] duration-150" style={{ width: `${ratio * 100}%` }} />
+          <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${ratio * 100}%` }} />
         )}
       </div>
     </div>
@@ -80,7 +102,7 @@ export function ProgressBar({ progress }: { progress?: Progress }) {
 
 export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-1 rounded-xl bg-sunken p-1">
+    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap overflow-hidden rounded border border-line">
       {options.map(([id, text]) => (
         <button
           key={id}
@@ -88,7 +110,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
           role="radio"
           aria-checked={value === id}
           onClick={() => onChange(id)}
-          className={`rounded-lg px-3 py-1.5 text-sm font-bold ${value === id ? 'bg-raised text-ink shadow-[0_1px_0_var(--edge)]' : 'text-soft hover:text-ink'}`}
+          className={`h-[30px] border-r border-line px-3 font-medium transition-colors duration-100 last:border-r-0 focus-visible:-outline-offset-2 ${value === id ? 'bg-hover text-ink' : 'text-soft hover:bg-raised hover:text-ink'}`}
         >
           {text}
         </button>
@@ -106,21 +128,31 @@ export function Switch({ checked, label, onChange, disabled }: { checked: boolea
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50 ${checked ? 'bg-violet' : 'bg-edge'}`}
+      className={`relative block h-[18px] w-8 shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50 ${checked ? 'bg-ok' : 'bg-[#4b4e55]'}`}
     >
-      <span className={`absolute top-1 left-1 size-4 rounded-full bg-white transition-transform duration-150 ${checked ? 'translate-x-5' : ''}`} />
+      <span className={`absolute top-0.5 left-0.5 size-3.5 rounded-full bg-white transition-transform duration-150 ${checked ? 'translate-x-3.5' : ''}`} />
     </button>
   )
 }
 
-export function ModIcon({ src, name }: { src: string | null; name: string }) {
+export function ModIcon({ src, name, className = 'size-8' }: { src: string | null; name: string; className?: string }) {
   if (!src)
     return (
-      <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-lg bg-sunken font-display text-lg text-soft">
+      <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded bg-hover font-semibold text-soft ${className}`}>
         {name.slice(0, 1).toUpperCase()}
       </span>
     )
-  return <img src={src} alt="" loading="lazy" className="size-12 shrink-0 rounded-lg bg-sunken object-cover" />
+  return <img src={src} alt="" loading="lazy" className={`shrink-0 rounded bg-raised object-cover ${className}`} />
 }
 
-export const field = 'w-full rounded-lg border-2 border-edge bg-raised px-3 py-2 text-sm text-ink placeholder:text-soft focus:border-violet focus:outline-none'
+export const field = 'h-8 w-full rounded border border-line bg-ground px-2.5 text-ink placeholder:text-soft hover:border-[#484b52] focus:border-accent focus:outline-none'
+
+export function SearchField({ value, placeholder, onChange, autoFocus }: { value: string; placeholder: string; onChange: (v: string) => void; autoFocus?: boolean }) {
+  return (
+    <label className="relative block min-w-44 flex-1">
+      <span className="sr-only">{placeholder}</span>
+      <Search size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-soft" />
+      <input type="search" autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={`${field} pl-8`} />
+    </label>
+  )
+}
