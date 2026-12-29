@@ -1,3 +1,4 @@
+import { FileDown, Monitor } from 'lucide-react'
 import { useSeen } from '../motion'
 import { version, type Mod } from '../games'
 import { ModIcon, Title, wrap } from '../kit'
@@ -14,7 +15,7 @@ export function Share() {
       </div>
       <div ref={ref} className="share" aria-hidden="true">
         <Pc name="Chez toi" />
-        <div className="route"><span className="file">Soirée.mz</span></div>
+        <div className="route"><span className="file"><FileDown className="size-4" />Soirée.mz</span></div>
         <Pc name="Chez ton ami" arriving />
       </div>
     </section>
@@ -24,7 +25,7 @@ export function Share() {
 function Pc({ name, arriving }: { name: string; arriving?: boolean }) {
   return (
     <div className={`rounded-lg border border-line bg-panel p-4 sm:p-5 ${arriving ? 'arriving' : ''}`}>
-      <p className="font-semibold">{name}</p>
+      <p className="flex items-center gap-2.5 font-semibold"><Monitor className="size-5 text-accent" />{name}</p>
       <ul className="mt-3 text-sm text-soft">
         {MODS.map((mod, i) => <li key={mod} className="flex items-center gap-2.5 border-t border-line/60 py-2 whitespace-nowrap" style={{ transitionDelay: `${1250 + i * 130}ms` }}><ModIcon mod={mod} className="size-7" /><span className="text-ink">{mod}</span><span className="ml-auto tabular-nums max-xl:hidden">{version(mod)}</span></li>)}
       </ul>

@@ -1,12 +1,13 @@
+import { Boxes, PackagePlus, Play, type LucideIcon } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
 import { useScroll } from '../motion'
 import type { Mod } from '../games'
 import { ModIcon, Title, wrap } from '../kit'
 
-const STEPS = [
-  ['Crée un environnement', 'Choisis ton jeu. Mz Launcher en fait un reflet et y installe le chargeur de mods. Dans le dossier de Steam, rien n\'est écrit.'],
-  ['Ajoute tes mods', 'Installe-les en un clic depuis le catalogue. Les mods dont ils ont besoin arrivent avec eux.'],
-  ['Joue, et recommence', 'Fais un autre environnement pour d\'autres mods. Chacun reste de son côté, et ton jeu d\'origine n\'a pas bougé.'],
+const STEPS: [LucideIcon, string, string][] = [
+  [Boxes, 'Crée un environnement', 'Choisis ton jeu. Mz Launcher en fait un reflet et y installe le chargeur de mods. Dans le dossier de Steam, rien n\'est écrit.'],
+  [PackagePlus, 'Ajoute tes mods', 'Installe-les en un clic depuis le catalogue. Les mods dont ils ont besoin arrivent avec eux.'],
+  [Play, 'Joue, et recommence', 'Fais un autre environnement pour d\'autres mods. Chacun reste de son côté, et ton jeu d\'origine n\'a pas bougé.'],
 ]
 
 /** Les couches posées sur le jeu : hauteur, moment où elles arrivent (de 0 à 1), et nom. */
@@ -32,10 +33,13 @@ export function Layers() {
           <div>
             <Title>Tes mods se posent par-dessus</Title>
             <ol className="mt-8 space-y-6 sm:mt-10 sm:space-y-8">
-              {STEPS.map(([title, text], i) => (
-                <li key={title} className="step" data-on={i === step || undefined}>
-                  <h3 className="text-lg font-semibold sm:text-xl">{i + 1}. {title}</h3>
-                  <p className="mt-1.5 max-w-[46ch] text-soft">{text}</p>
+              {STEPS.map(([Icon, title, text], i) => (
+                <li key={title} className="step flex gap-4" data-on={i === step || undefined}>
+                  <Icon aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-accent" />
+                  <div>
+                    <h3 className="text-lg font-semibold sm:text-xl">{i + 1}. {title}</h3>
+                    <p className="mt-1.5 max-w-[46ch] text-soft">{text}</p>
+                  </div>
                 </li>
               ))}
             </ol>

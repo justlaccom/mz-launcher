@@ -1,3 +1,4 @@
+import { ChevronDown, Search } from 'lucide-react'
 import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import { GAMES, matches, type Game } from '../games'
@@ -19,7 +20,8 @@ export function Games() {
         <Title className="max-w-[16ch]">{GAMES.length} jeux, une seule application</Title>
         <label className="relative block w-full sm:w-80">
           <span className="mb-2 block font-semibold">Le tien est-il dans la liste&nbsp;?</span>
-          <input type="search" onChange={(e) => { const value = e.target.value; change(() => setQuery(value)) }} placeholder="Chercher un jeu" className="h-12 w-full rounded-md border border-line bg-panel px-4 placeholder:text-soft hover:border-soft focus:border-accent focus:outline-none" />
+          <Search aria-hidden="true" className="pointer-events-none absolute bottom-3.5 left-4 size-5 text-soft" />
+          <input type="search" onChange={(e) => { const value = e.target.value; change(() => setQuery(value)) }} placeholder="Chercher un jeu" className="h-12 w-full rounded-md border border-line bg-panel pr-4 pl-12 placeholder:text-soft hover:border-soft focus:border-accent focus:outline-none" />
         </label>
       </div>
       <p role="status" className="sr-only">{query && `${found.length} jeux trouvés`}</p>
@@ -28,8 +30,8 @@ export function Games() {
       </ul>
       {!found.length && <p className="py-16 text-center text-lg text-soft">Pas encore. <Link href={`${REPO}/issues/new`}>Propose-le sur GitHub</Link></p>}
       {!all && !query && (
-        <button type="button" onClick={() => change(() => setAll(true))} className="mt-10 h-12 w-full rounded-md border border-line font-semibold transition-colors hover:border-soft hover:bg-panel">
-          Voir les {GAMES.length} jeux
+        <button type="button" onClick={() => change(() => setAll(true))} className="mt-10 flex h-12 w-full items-center justify-center gap-2.5 rounded-md border border-line font-semibold transition-colors hover:border-soft hover:bg-panel">
+          Voir les {GAMES.length} jeux <ChevronDown aria-hidden="true" className="size-5" />
         </button>
       )}
     </section>

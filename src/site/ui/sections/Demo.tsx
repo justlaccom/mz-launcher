@@ -1,3 +1,4 @@
+import { Boxes, Download, Link2, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { Mod } from '../games'
 import { ModIcon, Title, wrap } from '../kit'
@@ -43,15 +44,15 @@ export function Demo() {
                   <h3 className="font-semibold">{name}</h3>
                   <p className="text-soft">{about}</p>
                 </div>
-                <button type="button" onClick={() => toggle(name)} disabled={busy} aria-label={`${on ? 'Retirer' : 'Installer'} ${name}`} data-busy={busy || undefined} className={`install relative h-10 w-28 shrink-0 overflow-hidden rounded font-semibold transition-colors ${on ? 'bg-raised text-soft hover:text-ink' : 'bg-ink text-ground hover:bg-white'}`}>
-                  <span className="relative">{on ? 'Retirer' : 'Installer'}</span>
+                <button type="button" onClick={() => toggle(name)} disabled={busy} aria-label={`${on ? 'Retirer' : 'Installer'} ${name}`} data-busy={busy || undefined} className={`install relative h-10 w-32 shrink-0 overflow-hidden rounded font-semibold transition-colors ${on ? 'bg-raised text-soft hover:text-ink' : 'bg-ink text-ground hover:bg-white'}`}>
+                  <span className="relative flex items-center justify-center gap-2">{on ? <Trash2 aria-hidden="true" className="size-4" /> : <Download aria-hidden="true" className="size-4" />}{on ? 'Retirer' : 'Installer'}</span>
                 </button>
               </li>
             )
           })}
         </ul>
         <div className="min-h-[30rem] bg-ground/50 p-5">
-          <p className="font-semibold">Mon environnement</p>
+          <p className="flex items-center gap-2.5 font-semibold"><Boxes aria-hidden="true" className="size-5 text-accent" /> Mon environnement</p>
           <p role="status" className="text-soft">{count ? `${count} ${count > 1 ? 'mods installés' : 'mod installé'}` : 'Aucun mod pour l\'instant'}</p>
           <ul className="mt-4">
             {ALL.map((name) => {
@@ -63,7 +64,7 @@ export function Demo() {
                     <div className="flex items-center gap-3 border-t border-line/60 py-2.5">
                       <ModIcon mod={name} className="size-8" />
                       <span className="mr-auto font-semibold">{name}</span>
-                      <span className="text-right text-sm text-soft">{by.length ? `Nécessaire à ${by.join(' et ')}` : ''}</span>
+                      <span className="text-right text-sm text-soft">{by.length > 0 && <><Link2 aria-hidden="true" className="mr-1.5 inline size-4 align-[-0.2em]" />Nécessaire à {by.join(' et ')}</>}</span>
                     </div>
                   </div>
                 </li>

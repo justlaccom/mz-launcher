@@ -1,3 +1,4 @@
+import { Bug, CircleQuestionMark, Gamepad2, Github, Layers as LayersIcon, Monitor } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { COVERS } from './games'
 import { Download, Link, REPO, Title, wrap } from './kit'
@@ -28,7 +29,7 @@ export function Page() {
           <div className={`${wrap} relative z-10 flex flex-col items-center pt-10 text-center`}>
             <Title className="max-w-[16ch] sm:text-[clamp(3rem,6vw,5rem)]">Ta prochaine partie moddée commence ici</Title>
             <Download className="mt-10" />
-            <p className="mt-5 text-soft">Windows 10 et 11. Code ouvert, sous licence MIT.</p>
+            <p className="mt-5 flex items-center gap-2.5 text-soft"><Monitor aria-hidden="true" className="size-[1.125rem] shrink-0" /> Windows 10 et 11. Code ouvert, sous licence MIT.</p>
           </div>
           <div className="floor" aria-hidden="true">
             <div className="floor-plane">
@@ -41,8 +42,8 @@ export function Page() {
         <div className={`${wrap} flex flex-wrap justify-between gap-x-10 gap-y-3 py-8 text-sm text-soft`}>
           <p className="max-w-xl">Projet indépendant, sans lien avec les éditeurs des jeux, Valve, Thunderstore ou Modrinth. Les affiches et les mods appartiennent à leurs auteurs.</p>
           <nav aria-label="Liens du projet" className="flex gap-6">
-            <Link href={REPO}>Code source</Link>
-            <Link href={`${REPO}/issues`}>Signaler un problème</Link>
+            <Link href={REPO}><Github aria-hidden="true" className="mr-1.5 inline size-4 align-[-0.15em]" />Code source</Link>
+            <Link href={`${REPO}/issues`}><Bug aria-hidden="true" className="mr-1.5 inline size-4 align-[-0.15em]" />Signaler un problème</Link>
           </nav>
         </div>
       </footer>
@@ -50,16 +51,16 @@ export function Page() {
   )
 }
 
-/** L'en-tête prend un fond dès qu'on défile, et le bouton de téléchargement quand celui de l'accueil n'est plus visible. */
+const SECTIONS = [
+  { id: 'principe', label: 'Principe', Icon: LayersIcon },
+  { id: 'jeux', label: 'Jeux', Icon: Gamepad2 },
+  { id: 'questions', label: 'Questions', Icon: CircleQuestionMark },
+]
+
+/** Barre centrée : elle indique la section affichée, et s'élargit pour le bouton de téléchargement quand celui de l'accueil n'est plus visible. */
 function Header() {
   const [past, setPast] = useState(false)
-  const [moved, setMoved] = useState(false)
-  useEffect(() => {
-    const update = () => setMoved(scrollY > 24)
-    update()
-    addEventListener('scroll', update, { passive: true })
-    return () => removeEventListener('scroll', update)
-  }, [])
+  const [current, setCurrent] = useState('')
   useEffect(() => {
     const button = document.getElementById('telecharger')
     if (!button) return
@@ -67,18 +68,27 @@ function Header() {
     observer.observe(button)
     return () => observer.disconnect()
   }, [])
-  const link = 'transition-colors hover:text-ink'
+  useEffect(() => {
+    // Une section est « affichée » quand elle traverse le milieu de l'écran.
+    const observer = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) setCurrent((c) => (isIntersecting ? target.id : c === target.id ? '' : c))
+    }, { rootMargin: '-50% 0px -50% 0px' })
+    for (const { id } of SECTIONS) observer.observe(document.getElementById(id)!)
+    return () => observer.disconnect()
+  }, [])
+  const link = 'group/link flex items-center rounded-md transition-colors hover:bg-raised aria-[current]:bg-raised max-sm:w-20 max-sm:flex-col max-sm:gap-1 max-sm:py-1.5 max-sm:text-xs sm:gap-2 sm:px-3.5 sm:py-2'
+  const picture = 'size-[1.125rem] shrink-0 text-soft transition-colors group-hover/link:text-accent group-aria-[current]/link:text-accent'
   return (
-    <header data-moved={moved || undefined} data-past={past || undefined} className="site-header fixed inset-x-0 top-0 z-30">
-      <div className={`${wrap} flex h-16 items-center gap-x-7`}>
-        <a href="#" className="mr-auto flex items-center gap-2.5 font-semibold whitespace-nowrap"><img src="/logo.svg" alt="" className="size-7" /> Mz Launcher</a>
-        <nav aria-label="Navigation" className="flex gap-6 text-soft">
-          <a href="#principe" className={`${link} max-md:hidden`}>Principe</a>
-          <a href="#jeux" className={`${link} max-sm:hidden`}>Jeux</a>
-          <a href="#questions" className={`${link} max-md:hidden`}>Questions</a>
-          <a href={REPO} className={`${link} max-sm:hidden`}>GitHub</a>
+    <header data-past={past || undefined} className="site-header pointer-events-none fixed inset-x-0 top-3 z-30 flex justify-center px-3 sm:top-4">
+      <div className="bar pointer-events-auto flex items-center rounded-xl border p-1.5 font-semibold whitespace-nowrap">
+        <a href="#" aria-label="Mz Launcher, haut de la page" className="flex items-center gap-2.5 rounded-md py-1 pr-2 pl-1.5 sm:pr-4"><img src="/logo.svg" alt="" className="size-7" /> <span className="max-sm:hidden">Mz Launcher</span></a>
+        <nav aria-label="Navigation" className="flex gap-0.5">
+          {SECTIONS.map(({ id, label, Icon }) => <a key={id} href={`#${id}`} aria-current={current === id || undefined} className={link}><Icon aria-hidden="true" className={picture} />{label}</a>)}
+          <a href={REPO} className={`${link} max-sm:hidden`}><Github aria-hidden="true" className={picture} />GitHub</a>
         </nav>
-        <Download className="header-download !px-4 !py-2 text-sm" inert={!past}>Télécharger</Download>
+        <div className="header-download" inert={!past}>
+          <div><Download className="ml-2 !px-4 !py-2 text-sm">Télécharger</Download></div>
+        </div>
       </div>
     </header>
   )
