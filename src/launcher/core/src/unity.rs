@@ -157,6 +157,35 @@ impl UnityGame {
     }
 }
 
+/// Copie le dossier de jeu d'un environnement. Les liens vers les dossiers du jeu ne sont pas suivis : le reflet les
+/// recrée avant le prochain lancement. Tout ce que les mods peuvent réécrire devient une copie indépendante.
+pub fn copy_game(from: &Path, to: &Path) -> Result<()> {
+    copy_dir(from, to, true)
+}
+
+fn copy_dir(from: &Path, to: &Path, top: bool) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let (src, out) = (entry.path(), to.join(entry.file_name()));
+        if is_dir_link(&src) {
+            continue;
+        }
+        if src.is_dir() {
+            copy_dir(&src, &out, false)?;
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        // L'exécutable et les DLL du jeu sont déjà des liens vers ceux de Steam : inutile d'en faire des copies.
+        if top && !is_modding(&name) && (name.ends_with(".exe") || name.ends_with(".dll")) {
+            link_or_copy(&src, &out)?;
+        } else {
+            fs::copy(&src, &out).with_context(|| format!("Copie de {} impossible", src.display()))?;
+        }
+    }
+    Ok(())
+}
+
 fn copy_if_newer(src: &Path, dest: &Path) -> Result<()> {
     let modified = |p: &Path| p.metadata().and_then(|m| m.modified());
     if modified(dest).is_ok_and(|ours| modified(src).is_ok_and(|theirs| theirs <= ours)) {

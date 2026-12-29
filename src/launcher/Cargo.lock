@@ -2170,7 +2170,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "mz-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2185,13 +2185,14 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "windows",
  "winreg 0.55.0",
  "zip",
 ]
 
 [[package]]
 name = "mz-launcher"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "mz-core",

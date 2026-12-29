@@ -113,6 +113,14 @@ fn official() -> Option<Official> {
     local.join("Packages").join(STORE_FAMILY).is_dir().then_some(Official::Store)
 }
 
+/// Le programme du launcher officiel, quand il est installé hors du Microsoft Store.
+pub fn launcher_exe() -> Option<PathBuf> {
+    match official()? {
+        Official::Exe(exe) => Some(exe),
+        Official::Store => None,
+    }
+}
+
 pub fn launcher_found() -> bool {
     official().is_some()
 }

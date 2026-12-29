@@ -3,21 +3,33 @@
 mod commands;
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use mz_core::{minecraft, Launcher};
-use tauri::Manager;
+use mz_core::{minecraft, shortcut, Launcher};
+use tauri::{Emitter, Manager};
 
 /// Les variables `MZ_DATA_DIR` et `MZ_MINECRAFT_DIR` permettent de tester sans toucher aux vrais dossiers.
 fn folder(var: &str, default: Option<PathBuf>) -> Option<PathBuf> {
     std::env::var_os(var).map(PathBuf::from).or(default)
 }
 
+/// L'environnement demandé par un raccourci : « --jouer <identifiant> ».
+fn requested(args: impl IntoIterator<Item = String>) -> Option<String> {
+    let mut args = args.into_iter();
+    args.find(|a| a == shortcut::PLAY_ARG)?;
+    args.next()
+}
+
 fn main() {
     let mut builder = tauri::Builder::default();
     // Une version d'essai, avec ses propres données, peut s'ouvrir à côté de l'application installée.
     if std::env::var_os("MZ_DATA_DIR").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            // Un raccourci cliqué alors que l'application est déjà ouverte.
+            if let Some(id) = requested(args) {
+                *app.state::<commands::Requested>().0.lock().unwrap() = Some(id);
+                let _ = app.emit("play-requested", ());
+            }
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
@@ -25,6 +37,7 @@ fn main() {
         }));
     }
     builder
+        .manage(commands::Requested(Mutex::new(requested(std::env::args()))))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -56,6 +69,13 @@ fn main() {
             commands::import_share,
             commands::newer_release,
             commands::install_update,
+            commands::duplicate_instance,
+            commands::history,
+            commands::restore,
+            commands::diagnose,
+            commands::open_log,
+            commands::create_shortcut,
+            commands::take_requested,
         ])
         .run(tauri::generate_context!())
         .expect("Mz Launcher n'a pas pu démarrer");

@@ -15,9 +15,36 @@ use crate::share::Share;
 use crate::store::Store;
 use crate::thunderstore::{Catalog, Target};
 use crate::unity::{self, UnityGame};
-use crate::{loaders, minecraft, modrinth, steam, thunderstore, update};
+use crate::{diagnose, history, loaders, minecraft, modrinth, shortcut, steam, thunderstore, update};
 
 const PAGE: usize = 30;
+
+/// Comment la dernière partie d'un environnement s'est terminée.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct Exit {
+    pub seconds: u64,
+    pub success: bool,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct Diagnosis {
+    /// Un journal a été écrit pendant la dernière partie.
+    pub analyzed: bool,
+    /// L'environnement a déjà été lancé.
+    pub played: bool,
+    /// Fin de la dernière partie, si elle a eu lieu depuis l'ouverture de l'application.
+    pub exit: Option<Exit>,
+    #[serde(flatten)]
+    pub findings: diagnose::Findings,
+}
+
+impl Diagnosis {
+    /// Un mod n'a pas pu se charger, ou le jeu s'est refermé presque aussitôt : à montrer sans attendre.
+    pub fn serious(&self) -> bool {
+        self.findings.suspects.iter().any(|s| s.failed && s.enabled)
+            || self.exit.is_some_and(|e| e.seconds < 60 || (!e.success && e.seconds < 180))
+    }
+}
 
 type CatalogSlot = Arc<Mutex<Option<(Instant, Catalog)>>>;
 
@@ -30,6 +57,7 @@ pub struct Launcher {
     /// Une seule modification à la fois : deux installations simultanées ne s'écrasent pas.
     writing: Mutex<()>,
     running: StdMutex<HashSet<String>>,
+    exits: StdMutex<HashMap<String, Exit>>,
 }
 
 impl Launcher {
@@ -41,6 +69,7 @@ impl Launcher {
             catalogs: StdMutex::new(HashMap::new()),
             writing: Mutex::new(()),
             running: StdMutex::new(HashSet::new()),
+            exits: Default::default(),
         })
     }
 
@@ -294,6 +323,118 @@ impl Launcher {
             minecraft::upsert_profile(&self.minecraft_dir, &inst, &self.store.game_dir(id))?;
         }
         Ok(inst)
+    }
+
+    /// Copie un environnement, mods et réglages compris, pour essayer sans risque.
+    pub async fn duplicate(&self, id: &str) -> Result<Instance> {
+        let _guard = self.writing.lock().await;
+        self.ensure_stopped(id)?;
+        let mut inst = self.store.load(id)?;
+        self.sync(&mut inst);
+        inst.name = copy_name(&inst.name, &self.instances());
+        inst.id = uuid::Uuid::new_v4().simple().to_string()[..12].to_owned();
+        inst.created_at = chrono::Utc::now();
+        inst.last_played = None;
+        let (from, to) = (self.store.game_dir(id), self.store.game_dir(&inst.id));
+        let copied = tokio::task::spawn_blocking(move || unity::copy_game(&from, &to)).await?;
+        let finished = copied.and_then(|_| self.store.save(&inst)).and_then(|_| {
+            let game = self.store.game_dir(&inst.id);
+            match unity::game(inst.game) {
+                // Recrée les liens vers le jeu tout de suite, pour que le dossier soit complet.
+                Some(def) => match self.game_dir(inst.game) {
+                    Some(steam_dir) => def.mirror(&steam_dir, &game),
+                    None => Ok(()),
+                },
+                None => minecraft::upsert_profile(&self.minecraft_dir, &inst, &game),
+            }
+        });
+        if let Err(e) = finished {
+            let _ = remove_tree(&self.store.instance_dir(&inst.id));
+            return Err(e);
+        }
+        Ok(inst)
+    }
+
+    // ---- Retour en arrière ----
+
+    /// Garde l'état des mods, à appeler avant de les changer.
+    pub async fn checkpoint(&self, id: &str) -> Result<()> {
+        let _guard = self.writing.lock().await;
+        self.ensure_stopped(id)?;
+        let mut inst = self.store.load(id)?;
+        self.sync(&mut inst);
+        let dir = self.store.instance_dir(id);
+        tokio::task::spawn_blocking(move || history::save(&dir, &inst.mods).and_then(|_| history::prune(&dir))).await?
+    }
+
+    pub fn history(&self, id: &str) -> Result<Vec<history::Snapshot>> {
+        self.store.load(id)?;
+        Ok(history::list(&self.store.instance_dir(id)))
+    }
+
+    /// Remet les mods d'un état gardé. L'état quitté est gardé à son tour. Les réglages des mods ne changent pas.
+    pub async fn restore(&self, id: &str, snapshot: &str) -> Result<Instance> {
+        let _guard = self.writing.lock().await;
+        self.ensure_stopped(id)?;
+        let mut inst = self.store.load(id)?;
+        self.sync(&mut inst);
+        let dir = self.store.instance_dir(id);
+        let target = history::load(&dir, snapshot)?;
+        history::save(&dir, &inst.mods)?;
+        while let Some(m) = inst.mods.pop() {
+            self.delete_files(&inst, &m)?;
+        }
+        history::put_back(&dir, &target)?;
+        inst.mods = target.mods;
+        self.store.save(&inst)?;
+        history::prune(&dir)?;
+        Ok(inst)
+    }
+
+    // ---- Diagnostic et raccourci ----
+
+    /// Le journal écrit par le chargeur (ou par Minecraft) pendant la dernière partie.
+    pub fn log_path(&self, id: &str) -> Result<Option<PathBuf>> {
+        let inst = self.store.load(id)?;
+        let Some(played) = inst.last_played else { return Ok(None) };
+        let file = match inst.loader {
+            Loader::MelonLoader => "MelonLoader/Latest.log",
+            Loader::BepInEx => "BepInEx/LogOutput.log",
+            _ => "logs/latest.log",
+        };
+        let path = self.store.game_dir(id).join(file);
+        // Un journal plus ancien que la partie : le chargeur n'a rien écrit cette fois-là.
+        let since = std::time::SystemTime::from(played) - Duration::from_secs(120);
+        let recent = fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|at| at >= since);
+        Ok(recent.then_some(path))
+    }
+
+    pub fn diagnose(&self, id: &str) -> Result<Diagnosis> {
+        let inst = self.open_unlocked(id)?;
+        let log = self.log_path(id)?.map(|p| diagnose::read_log(&p)).transpose().context("Journal illisible")?;
+        Ok(Diagnosis {
+            analyzed: log.is_some(),
+            played: inst.last_played.is_some(),
+            exit: self.exits.lock().unwrap().get(id).copied(),
+            findings: log.map(|text| diagnose::analyze(&text, inst.loader, &inst.mods)).unwrap_or_default(),
+        })
+    }
+
+    /// Lecture seule : l'environnement tel que le dossier le montre, sans rien enregistrer.
+    fn open_unlocked(&self, id: &str) -> Result<Instance> {
+        let mut inst = self.store.load(id)?;
+        self.sync(&mut inst);
+        Ok(inst)
+    }
+
+    /// Crée un raccourci qui lance cet environnement, avec le logo du jeu. `app` : l'exécutable de Mz Launcher.
+    pub fn shortcut(&self, id: &str, desktop: &Path, app: &Path) -> Result<PathBuf> {
+        let inst = self.store.load(id)?;
+        let icon = match unity::game(inst.game) {
+            Some(def) => self.game_dir(inst.game).map(|d| d.join(def.exe)),
+            None => minecraft::launcher_exe(),
+        };
+        shortcut::create(desktop, &inst.name, &inst.id, app, icon.as_deref())
     }
 
     pub async fn delete(&self, id: &str) -> Result<()> {
@@ -709,6 +850,7 @@ impl Launcher {
                 inst.backend = Some(unity::backend(&game));
                 steam::ensure_running().await?;
                 let child = def.spawn(&game)?;
+                self.exits.lock().unwrap().remove(id);
                 self.running.lock().unwrap().insert(id.to_owned());
                 Some(child)
             }
@@ -723,8 +865,9 @@ impl Launcher {
         Ok(child)
     }
 
-    pub fn stopped(&self, id: &str) {
+    pub fn stopped(&self, id: &str, exit: Exit) {
         self.running.lock().unwrap().remove(id);
+        self.exits.lock().unwrap().insert(id.to_owned(), exit);
     }
 
     pub fn running(&self) -> Vec<String> {
@@ -746,6 +889,19 @@ fn steam_game(game: Game) -> Result<&'static UnityGame> {
 fn locate(game: &UnityGame, settings: &Settings, libraries: &[PathBuf]) -> Option<PathBuf> {
     let chosen = settings.game_dirs.get(&game.game()).map(PathBuf::from).filter(|d| game.is_dir(d));
     chosen.or_else(|| steam::find_game(libraries, game.app_id)).filter(|d| game.is_dir(d))
+}
+
+/// « Nom (copie) », puis « Nom (copie 2) »…, sans dépasser la longueur permise.
+fn copy_name(name: &str, others: &[Instance]) -> String {
+    let base = name.rsplit_once(" (copie").filter(|(_, end)| end.ends_with(')')).map_or(name, |x| x.0);
+    (1..)
+        .map(|n| {
+            let suffix = if n == 1 { " (copie)".to_owned() } else { format!(" (copie {n})") };
+            let head: String = base.chars().take(40 - suffix.len()).collect();
+            format!("{}{suffix}", head.trim_end())
+        })
+        .find(|candidate| !others.iter().any(|i| i.name.eq_ignore_ascii_case(candidate)))
+        .expect("il reste toujours un numéro libre")
 }
 
 fn clean_name(name: &str) -> Result<String> {
@@ -821,6 +977,7 @@ fn extract(archive: &Path, game: &Path, loader: Loader, backend: Backend, mod_di
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::is_dir_link;
     use std::io::Write;
 
     fn game(id: &str) -> Game {
@@ -981,5 +1138,121 @@ mod tests {
         assert!(l.import(&id, &[tmp.path().join("x.exe")]).await.is_err());
         l.running.lock().unwrap().insert(id.clone());
         assert!(l.delete(&id).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn revenir_en_arriere() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (l, id) = setup(tmp.path());
+        let game = l.store.game_dir(&id);
+        let (a, b) = (tmp.path().join("A.dll"), tmp.path().join("B.dll"));
+        fs::write(&a, "a1").unwrap();
+        fs::write(&b, "b1").unwrap();
+        l.import(&id, &[a.clone()]).await.unwrap();
+        l.set_enabled(&id, "local:a.dll", false).await.unwrap();
+        l.checkpoint(&id).await.unwrap();
+        l.checkpoint(&id).await.unwrap();
+        assert_eq!(l.history(&id).unwrap().len(), 1, "deux états identiques n'en font qu'un");
+
+        l.set_enabled(&id, "local:a.dll", true).await.unwrap();
+        fs::write(&a, "a2").unwrap();
+        l.import(&id, &[a, b]).await.unwrap();
+        let before = l.history(&id).unwrap().remove(0);
+
+        let back = l.restore(&id, &before.id).await.unwrap();
+        assert_eq!(back.mods.len(), 1);
+        assert_eq!(fs::read_to_string(game.join("Mods/A.dll.disabled")).unwrap(), "a1");
+        assert!(!game.join("Mods/A.dll").exists() && !game.join("Mods/B.dll").exists());
+
+        // L'état quitté est gardé : on peut y retourner.
+        let left = l.history(&id).unwrap().remove(0);
+        assert_eq!(left.mods.len(), 2);
+        l.restore(&id, &left.id).await.unwrap();
+        assert_eq!(fs::read_to_string(game.join("Mods/A.dll")).unwrap(), "a2");
+        assert_eq!(fs::read_to_string(game.join("Mods/B.dll")).unwrap(), "b1");
+
+        // Un mod qui se réécrit ne change pas sa copie gardée.
+        fs::write(game.join("Mods/B.dll"), "modifié").unwrap();
+        l.restore(&id, &left.id).await.unwrap();
+        assert_eq!(fs::read_to_string(game.join("Mods/B.dll")).unwrap(), "b1");
+
+        // Une copie disparue : rien n'est effacé.
+        fs::remove_dir_all(l.store.instance_dir(&id).join("history/blobs")).unwrap();
+        let oldest = l.history(&id).unwrap().pop().unwrap();
+        assert!(l.restore(&id, &oldest.id).await.is_err());
+        assert!(game.join("Mods/B.dll").exists());
+        assert!(l.restore(&id, "../x").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn seuls_les_derniers_etats_sont_gardes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (l, id) = setup(tmp.path());
+        let dll = tmp.path().join("A.dll");
+        for i in 0..14 {
+            fs::write(&dll, format!("version {i}")).unwrap();
+            l.import(&id, &[dll.clone()]).await.unwrap();
+            l.checkpoint(&id).await.unwrap();
+        }
+        assert_eq!(l.history(&id).unwrap().len(), 10);
+        assert_eq!(fs::read_dir(l.store.instance_dir(&id).join("history/blobs")).unwrap().count(), 10);
+    }
+
+    #[tokio::test]
+    async fn dupliquer_sans_toucher_a_l_original_ni_au_jeu() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (l, id) = setup(tmp.path());
+        let steam = tmp.path().join("steam");
+        fs::create_dir_all(steam.join("Schedule I_Data")).unwrap();
+        fs::write(steam.join("Schedule I_Data/level0"), "jeu").unwrap();
+        fs::write(steam.join("Schedule I.exe"), "exe").unwrap();
+        l.set_game_dir(game("schedule1"), Some(steam.clone())).unwrap();
+        let original = l.store.game_dir(&id);
+        unity::game(game("schedule1")).unwrap().mirror(&steam, &original).unwrap();
+        fs::create_dir_all(original.join("UserData")).unwrap();
+        fs::write(original.join("UserData/mod.cfg"), "réglage").unwrap();
+        let dll = tmp.path().join("A.dll");
+        fs::write(&dll, "a").unwrap();
+        l.import(&id, &[dll]).await.unwrap();
+        l.checkpoint(&id).await.unwrap();
+
+        let copy = l.duplicate(&id).await.unwrap();
+        assert_eq!((copy.name.as_str(), copy.mods.len()), ("Test (copie)", 1));
+        assert_ne!(copy.id, id);
+        assert_eq!(l.duplicate(&copy.id).await.unwrap().name, "Test (copie 2)");
+        let dir = l.store.game_dir(&copy.id);
+        assert_eq!(fs::read_to_string(dir.join("UserData/mod.cfg")).unwrap(), "réglage");
+        assert!(is_dir_link(&dir.join("Schedule I_Data")), "le jeu reste un lien, pas une copie");
+        assert!(l.history(&copy.id).unwrap().is_empty());
+
+        fs::write(dir.join("Mods/A.dll"), "changé dans la copie").unwrap();
+        assert_eq!(fs::read_to_string(original.join("Mods/A.dll")).unwrap(), "a");
+        l.delete(&copy.id).await.unwrap();
+        assert_eq!(fs::read_to_string(steam.join("Schedule I_Data/level0")).unwrap(), "jeu");
+        assert_eq!(fs::read_to_string(steam.join("Schedule I.exe")).unwrap(), "exe");
+    }
+
+    #[test]
+    fn diagnostic_de_la_derniere_partie() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (l, id) = setup(tmp.path());
+        let game = l.store.game_dir(&id);
+        fs::write(game.join("Mods/Casse.dll"), "x").unwrap();
+        assert!(!l.diagnose(&id).unwrap().played);
+
+        let mut inst = l.store.load(&id).unwrap();
+        inst.last_played = Some(chrono::Utc::now() + chrono::Duration::hours(1));
+        l.store.save(&inst).unwrap();
+        fs::create_dir_all(game.join("MelonLoader")).unwrap();
+        fs::write(game.join("MelonLoader/Latest.log"), "[10:00:00.000] [ERROR] Failed to load Melon Assembly from 'C:\\j\\Mods\\Casse.dll': boom").unwrap();
+        assert!(!l.diagnose(&id).unwrap().analyzed, "le journal d'une partie plus ancienne ne compte pas");
+
+        inst.last_played = Some(chrono::Utc::now());
+        l.store.save(&inst).unwrap();
+        let report = l.diagnose(&id).unwrap();
+        assert!(report.analyzed && report.serious());
+        assert_eq!(report.findings.suspects[0].name, "Casse");
+        l.stopped(&id, Exit { seconds: 3600, success: true });
+        assert!(l.diagnose(&id).unwrap().serious(), "un mod non chargé reste à signaler");
     }
 }

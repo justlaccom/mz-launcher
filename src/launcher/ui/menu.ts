@@ -40,8 +40,17 @@ export function defaultMenu(e: MouseEvent) {
   ])
 }
 
-export type OpenInstance = (id: string, tab?: 'catalog' | 'settings') => void
-export type InstanceActions = { state: AppState; starting: string | null; onOpen: OpenInstance; onPlay: (i: Instance) => void; notify: (text: string, error?: boolean) => void }
+export type Tab = 'mods' | 'catalog' | 'history' | 'diagnostic' | 'settings'
+export type OpenInstance = (id: string, tab?: Tab) => void
+export type InstanceActions = {
+  state: AppState
+  starting: string | null
+  onOpen: OpenInstance
+  onPlay: (i: Instance) => void
+  onDuplicate: (i: Instance) => void
+  onShortcut: (i: Instance) => void
+  notify: (text: string, error?: boolean) => void
+}
 
 /** Déjà lancé, en train de démarrer, ou launcher officiel absent. */
 export const cannotPlay = (i: Instance, { state, starting }: Pick<InstanceActions, 'state' | 'starting'>) =>
@@ -55,6 +64,8 @@ export const instanceMenu = (e: Click, i: Instance, actions: InstanceActions) =>
     { text: 'Ajouter des mods', run: () => actions.onOpen(i.id, 'catalog') },
     { text: 'Ouvrir le dossier', run: () => api.openFolder(i.id).catch((err) => actions.notify(String(err), true)) },
     { text: 'Partager', run: () => shareInstance(i, actions.notify) },
+    { text: 'Dupliquer', run: () => actions.onDuplicate(i), off: actions.state.running.includes(i.id) },
+    { text: 'Créer un raccourci sur le Bureau', run: () => actions.onShortcut(i) },
     '-',
     { text: 'Renommer ou supprimer', run: () => actions.onOpen(i.id, 'settings') },
   ])

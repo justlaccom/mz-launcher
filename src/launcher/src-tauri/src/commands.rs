@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use mz_core::model::*;
 use mz_core::share::Share;
-use mz_core::{minecraft, update, Launcher};
+use mz_core::history::Snapshot;
+use mz_core::{minecraft, update, Diagnosis, Exit, Launcher};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 type App<'a> = State<'a, Arc<Launcher>>;
@@ -27,6 +29,17 @@ pub struct AppState {
     game_dirs: BTreeMap<Game, PathBuf>,
     minecraft_launcher: bool,
     version: &'static str,
+}
+
+/// L'environnement demandé par un raccourci, en attente que l'interface le prenne.
+#[derive(Default)]
+pub struct Requested(pub Mutex<Option<String>>);
+
+#[derive(Clone, Serialize)]
+struct GameClosed {
+    id: String,
+    /// Un mod ne s'est pas chargé ou le jeu s'est refermé aussitôt : le diagnostic est à montrer.
+    trouble: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -85,17 +98,66 @@ pub async fn delete_instance(l: App<'_>, id: String) -> Res<()> {
 }
 
 #[tauri::command]
+pub async fn duplicate_instance(l: App<'_>, id: String) -> Res<Instance> {
+    l.duplicate(&id).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn history(l: App<'_>, id: String) -> Res<Vec<Snapshot>> {
+    l.history(&id).map_err(text)
+}
+
+#[tauri::command]
+pub async fn restore(l: App<'_>, id: String, snapshot: String) -> Res<Instance> {
+    l.restore(&id, &snapshot).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn diagnose(l: App<'_>, id: String) -> Res<Diagnosis> {
+    let launcher = l.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || launcher.diagnose(&id)).await.map_err(|e| e.to_string())?.map_err(text)
+}
+
+#[tauri::command]
+pub async fn open_log(app: AppHandle, l: App<'_>, id: String) -> Res<()> {
+    let log = l.log_path(&id).map_err(text)?.ok_or("Aucun journal pour la dernière partie")?;
+    app.opener().open_path(log.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Renvoie le nom du raccourci posé sur le Bureau.
+#[tauri::command]
+pub async fn create_shortcut(app: AppHandle, l: App<'_>, id: String) -> Res<String> {
+    let desktop = match std::env::var_os("MZ_DESKTOP_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => app.path().desktop_dir().map_err(|e| format!("Bureau introuvable : {e}"))?,
+    };
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let path = l.shortcut(&id, &desktop, &exe).map_err(text)?;
+    Ok(path.file_stem().unwrap_or_default().to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub fn take_requested(requested: State<'_, Requested>) -> Option<String> {
+    requested.0.lock().unwrap().take()
+}
+
+#[tauri::command]
 pub async fn search_mods(l: App<'_>, id: String, query: String, kind: Kind, sort: Sort, offset: usize) -> Res<SearchPage> {
     l.search(&id, &query, kind, sort, offset).await.map_err(text)
 }
 
+/// `checkpoint` : garder l'état actuel avant ; faux pour la suite d'un lot, qui n'en garde qu'un.
 #[tauri::command]
-pub async fn install_mod(app: AppHandle, l: App<'_>, id: String, key: String, kind: Kind, task: String) -> Res<Installed> {
+pub async fn install_mod(app: AppHandle, l: App<'_>, id: String, key: String, kind: Kind, task: String, checkpoint: bool) -> Res<Installed> {
+    if checkpoint {
+        l.checkpoint(&id).await.map_err(text)?;
+    }
     l.install(&id, &key, kind, &reporter(app, task)).await.map_err(text)
 }
 
 #[tauri::command]
 pub async fn import_files(l: App<'_>, id: String, paths: Vec<PathBuf>) -> Res<Vec<String>> {
+    l.checkpoint(&id).await.map_err(text)?;
     l.import(&id, &paths).await.map_err(text)
 }
 
@@ -106,6 +168,7 @@ pub async fn set_enabled(l: App<'_>, id: String, key: String, enabled: bool) -> 
 
 #[tauri::command]
 pub async fn remove_mod(l: App<'_>, id: String, key: String) -> Res<Vec<String>> {
+    l.checkpoint(&id).await.map_err(text)?;
     l.remove(&id, &key).await.map_err(text)
 }
 
@@ -118,10 +181,13 @@ pub async fn check_updates(l: App<'_>, id: String) -> Res<Vec<Update>> {
 pub async fn play(app: AppHandle, l: App<'_>, id: String) -> Res<()> {
     if let Some(mut child) = l.play(&id).await.map_err(text)? {
         let launcher = l.inner().clone();
+        let started = Instant::now();
         tauri::async_runtime::spawn(async move {
-            let _ = child.wait().await;
-            launcher.stopped(&id);
-            let _ = app.emit("game-closed", id);
+            let status = child.wait().await;
+            let exit = Exit { seconds: started.elapsed().as_secs(), success: status.is_ok_and(|s| s.success()) };
+            launcher.stopped(&id, exit);
+            let trouble = launcher.diagnose(&id).is_ok_and(|d| d.serious());
+            let _ = app.emit("game-closed", GameClosed { id, trouble });
         });
     }
     Ok(())

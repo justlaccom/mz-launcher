@@ -1,12 +1,20 @@
-import { FolderOpen, Share2 } from 'lucide-react'
+import { Copy, FolderOpen, MonitorDown, Share2 } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { api, GAMES, LOADERS, type Instance } from '../api'
 import { shareInstance } from '../share'
 import { Button, Dialog, field } from './kit'
 
-type Props = { instance: Instance; locked: boolean; notify: (text: string, error?: boolean) => void; onRenamed: () => void; onDeleted: () => void }
+type Props = {
+  instance: Instance
+  locked: boolean
+  notify: (text: string, error?: boolean) => void
+  onRenamed: () => void
+  onDuplicate: () => void
+  onShortcut: () => void
+  onDeleted: () => void
+}
 
-export function InstanceSettings({ instance, locked, notify, onRenamed, onDeleted }: Props) {
+export function InstanceSettings({ instance, locked, notify, onRenamed, onDuplicate, onShortcut, onDeleted }: Props) {
   const [name, setName] = useState(instance.name)
   const [confirming, setConfirming] = useState(false)
   const minecraft = instance.game === 'minecraft'
@@ -37,6 +45,12 @@ export function InstanceSettings({ instance, locked, notify, onRenamed, onDelete
       <Row title="Chargeur de mods">{LOADERS[instance.loader]} {instance.loader_version}</Row>
       <Row title="Dossier" help={minecraft ? 'Mods, réglages et mondes de cet environnement.' : 'Mods et réglages de cet environnement.'}>
         <Button onClick={() => api.openFolder(instance.id).catch((e) => notify(String(e), true))}><FolderOpen size={14} /> Ouvrir le dossier</Button>
+      </Row>
+      <Row title="Copie" help="Un second environnement avec les mêmes mods et réglages, pour essayer sans risque.">
+        <Button disabled={locked} onClick={onDuplicate}><Copy size={14} /> Dupliquer</Button>
+      </Row>
+      <Row title="Raccourci" help="Une icône sur le Bureau, avec le logo du jeu, qui lance directement cet environnement.">
+        <Button onClick={onShortcut}><MonitorDown size={14} /> Créer un raccourci sur le Bureau</Button>
       </Row>
       <Row title="Partage" help="Un fichier avec la liste des mods et leurs versions, pour qu'un ami ait les mêmes. Les réglages des mods n'y sont pas.">
         <Button onClick={() => shareInstance(instance, notify)}><Share2 size={14} /> Partager l'environnement</Button>

@@ -1,16 +1,17 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { FilePlus2, Package, Play, RefreshCw, Search, Settings2 } from 'lucide-react'
+import { FilePlus2, History as Back, Package, Play, RefreshCw, Search, Settings2, Stethoscope } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, detail, plural, some, type AppState, type InstalledMod, type Instance, type Kind, type Progress } from '../api'
+import type { Tab } from '../menu'
 import { Catalog } from './Catalog'
+import { Diagnostic } from './Diagnostic'
+import { History } from './History'
 import { Installed } from './Installed'
 import { InstanceSettings } from './InstanceSettings'
 import { Button, LinkButton, Notice } from './kit'
 import { Page, type Section } from './Page'
-
-type Tab = 'mods' | 'catalog' | 'settings'
 
 type Props = {
   initial: Instance
@@ -22,10 +23,12 @@ type Props = {
   notify: (text: string, error?: boolean) => void
   refresh: () => Promise<void>
   onPlay: (i: Instance) => void
+  onDuplicate: (i: Instance) => void
+  onShortcut: (i: Instance) => void
   onDeleted: () => void
 }
 
-export function InstancePage({ initial, initialTab, state, starting, tasks, setTask, notify, refresh, onPlay, onDeleted }: Props) {
+export function InstancePage({ initial, initialTab, state, starting, tasks, setTask, notify, refresh, onPlay, onDuplicate, onShortcut, onDeleted }: Props) {
   const [instance, setInstance] = useState(initial)
   const [tab, setTab] = useState<Tab>(initialTab ?? (initial.mods.length ? 'mods' : 'catalog'))
   const [updates, setUpdates] = useState<Record<string, string>>({})
@@ -75,11 +78,11 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
     return () => void stop.then((f) => f())
   }, [])
 
-  async function install(item: { key: string; name: string }, kind: Kind, verb = 'installé') {
+  async function install(item: { key: string; name: string }, kind: Kind, verb = 'installé', checkpoint = true) {
     const task = taskId(item.key)
     setTask(task, { task, label: item.name, ratio: null })
     try {
-      const { names, missing } = await api.install(id, item.key, kind, task)
+      const { names, missing } = await api.install(id, item.key, kind, task, checkpoint)
       const extra = names.length - 1
       notify(extra ? `${item.name} ${verb}, avec ${plural(extra, 'dépendance')}` : `${item.name} ${verb}`)
       if (missing.length) notify(`Thunderstore ne propose plus ${plural(missing.length, 'mod')} de ce pack : ${some(missing)}. Le reste est installé.`, true)
@@ -92,7 +95,8 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
   }
 
   async function update(list: InstalledMod[]) {
-    for (const m of list) await install(m, m.kind, 'mis à jour')
+    // Un seul retour en arrière pour tout le lot.
+    for (const [i, m] of list.entries()) await install(m, m.kind, 'mis à jour', i === 0)
   }
 
   async function toggle(m: InstalledMod, enabled: boolean) {
@@ -126,12 +130,16 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
   const sections: Section<Tab>[] = [
     { id: 'mods', label: 'Mods', icon: Package, count: mods.length },
     { id: 'catalog', label: 'Catalogue', icon: Search },
+    { id: 'history', label: 'Historique', icon: Back },
+    { id: 'diagnostic', label: 'Diagnostic', icon: Stethoscope },
     { id: 'settings', label: 'Paramètres', icon: Settings2 },
   ]
   const source = instance.game === 'minecraft' ? 'Modrinth' : 'Thunderstore'
   const titles: Record<Tab, [string, string]> = {
     mods: ['Mods', detail(instance)],
     catalog: ['Catalogue', `Le contenu de ${source} compatible avec cet environnement.`],
+    history: ['Historique', 'La liste des mods avant chaque changement. Les réglages des mods ne changent pas.'],
+    diagnostic: ['Pourquoi ça plante', 'Ce que dit le journal de la dernière partie.'],
     settings: ['Paramètres', detail(instance)],
   }
 
@@ -171,7 +179,9 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
       {running && tab !== 'settings' && <Notice className="mx-5 mt-4">Ferme le jeu pour modifier les mods de cet environnement.</Notice>}
       {tab === 'mods' && <Installed instance={instance} updates={updates} taskOf={taskOf} locked={locked} onUpdate={(m) => update([m])} onToggle={toggle} onRemove={removeMod} onImport={pickFiles} onCatalog={() => setTab('catalog')} />}
       {tab === 'catalog' && <Catalog instance={instance} taskOf={taskOf} locked={locked} onInstall={install} />}
-      {tab === 'settings' && <InstanceSettings instance={instance} locked={locked} notify={notify} onRenamed={reload} onDeleted={() => { refresh(); onDeleted() }} />}
+      {tab === 'history' && <History instance={instance} locked={locked} notify={notify} onRestored={(i) => { setInstance(i); setUpdates({}); reload() }} />}
+      {tab === 'diagnostic' && <Diagnostic instance={instance} running={running} notify={notify} onToggle={toggle} onHistory={() => setTab('history')} />}
+      {tab === 'settings' && <InstanceSettings instance={instance} locked={locked} notify={notify} onRenamed={reload} onDuplicate={() => onDuplicate(instance)} onShortcut={() => onShortcut(instance)} onDeleted={() => { refresh(); onDeleted() }} />}
       {dropping && <div className="absolute inset-2 z-30 grid place-content-center rounded border-2 border-dashed border-accent bg-panel/95 text-base font-semibold">Dépose tes mods ici</div>}
     </Page>
   )

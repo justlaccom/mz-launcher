@@ -1,6 +1,6 @@
 import { listen } from '@tauri-apps/api/event'
 import { X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, GAMES, plural, some, type AppState, type Game, type Instance, type Progress, type Release } from './api'
 import { CreateDialog } from './components/CreateDialog'
 import { Home, type HomeSection } from './components/Home'
@@ -8,7 +8,7 @@ import { ImportDialog } from './components/ImportDialog'
 import { InstancePage } from './components/InstancePage'
 import { Rail } from './components/Rail'
 import { UpdateDialog } from './components/UpdateDialog'
-import { defaultMenu, type OpenInstance } from './menu'
+import { defaultMenu, type OpenInstance, type Tab } from './menu'
 import { pickShare, type OpenedShare } from './share'
 
 type Toast = { id: number; text: string; error: boolean }
@@ -18,7 +18,10 @@ const UPDATE_EVERY = 5 * 60 * 1000
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [fatal, setFatal] = useState('')
-  const [current, setCurrent] = useState<{ id: string; tab?: 'catalog' | 'settings' } | null>(null)
+  /** `at` change pour rouvrir un onglet déjà demandé. */
+  const [current, setCurrent] = useState<{ id: string; tab?: Tab; at?: number } | null>(null)
+  const [requested, setRequested] = useState<string | null>(null)
+  const copying = useRef(false)
   const [section, setSection] = useState<HomeSection>('environments')
   const [creating, setCreating] = useState<{ game?: Game } | null>(null)
   const [importing, setImporting] = useState<OpenedShare | null>(null)
@@ -55,13 +58,22 @@ export function App() {
     const stops = [
       // Seules les tâches connues sont suivies : un message tardif ne relance pas une tâche finie.
       listen<Progress>('progress', ({ payload }) => setTasks((all) => (all[payload.task] || payload.task === 'create' ? { ...all, [payload.task]: payload } : all))),
-      listen('game-closed', refresh),
+      listen<{ id: string; trouble: boolean }>('game-closed', async ({ payload }) => {
+        await refresh()
+        if (!payload.trouble) return
+        setCurrent({ id: payload.id, tab: 'diagnostic', at: Date.now() })
+        notify('Un problème a été repéré pendant la partie : voici le diagnostic.', true)
+      }),
+      // Un raccourci cliqué alors que l'application est déjà ouverte.
+      listen('play-requested', () => void api.takeRequested().then(setRequested)),
     ]
+    // Ou au démarrage, quand c'est le raccourci qui l'a ouverte.
+    api.takeRequested().then((id) => id && setRequested(id))
     return () => {
       clearInterval(timer)
       stops.forEach((s) => void s.then((f) => f()))
     }
-  }, [refresh])
+  }, [refresh, notify])
 
   useEffect(() => {
     window.addEventListener('contextmenu', defaultMenu)
@@ -81,6 +93,40 @@ export function App() {
     }
     await refresh()
     setStarting(null)
+  }
+
+  useEffect(() => {
+    if (!requested || !state) return
+    setRequested(null)
+    const i = state.instances.find((x) => x.id === requested)
+    if (!i) return notify("L'environnement de ce raccourci n'existe plus.", true)
+    setCreating(null)
+    setImporting(null)
+    setCurrent({ id: i.id })
+    if (!state.running.includes(i.id)) play(i)
+  }, [requested, state])
+
+  async function duplicate(i: Instance) {
+    if (copying.current) return
+    copying.current = true
+    notify(`Copie de « ${i.name} » en cours. Avec beaucoup de mods, elle prend un moment.`)
+    try {
+      const copy = await api.duplicate(i.id)
+      await refresh()
+      setCurrent({ id: copy.id })
+      notify(`« ${copy.name} » est prêt`)
+    } catch (e) {
+      notify(String(e), true)
+    }
+    copying.current = false
+  }
+
+  async function shortcut(i: Instance) {
+    try {
+      notify(`Raccourci « ${await api.shortcut(i.id)} » créé sur le Bureau`)
+    } catch (e) {
+      notify(String(e), true)
+    }
   }
 
   async function checkUpdate() {
@@ -114,13 +160,13 @@ export function App() {
   if (fatal) return <p role="alert" className="grid h-full place-content-center p-8 text-center">Mz Launcher n'a pas pu lire ses données. {fatal}</p>
   if (!state) return null
   const instance = state.instances.find((i) => i.id === current?.id)
-  const actions = { state, starting, onOpen: openInstance, onPlay: play, notify }
+  const actions = { state, starting, onOpen: openInstance, onPlay: play, onDuplicate: duplicate, onShortcut: shortcut, notify }
 
   return (
     <div className="grid h-full grid-cols-[57px_188px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
       <Rail actions={actions} current={instance} onHome={() => setCurrent(null)} onCreate={create} onCheckUpdate={checkUpdate} />
       {instance ? (
-        <InstancePage key={`${instance.id}/${current?.tab ?? ''}`} initial={instance} initialTab={current?.tab} state={state} starting={starting === instance.id} tasks={tasks} setTask={setTask} notify={notify} refresh={refresh} onPlay={play} onDeleted={() => setCurrent(null)} />
+        <InstancePage key={`${instance.id}/${current?.tab ?? ''}/${current?.at ?? ''}`} initial={instance} initialTab={current?.tab} state={state} starting={starting === instance.id} tasks={tasks} setTask={setTask} notify={notify} refresh={refresh} onPlay={play} onDuplicate={duplicate} onShortcut={shortcut} onDeleted={() => setCurrent(null)} />
       ) : (
         <Home actions={actions} section={section} onSection={setSection} onCreate={create} onImport={importShare} refresh={refresh} />
       )}

@@ -2,6 +2,13 @@
 
 La section de chaque version est publiée sur GitHub et affichée dans la fenêtre de mise à jour de l'application.
 
+## 0.5.0
+
+- Pourquoi ça plante : après une partie qui tourne mal, l'application lit le journal du chargeur, montre les mods en cause et permet de les désactiver.
+- Retour en arrière : la liste des mods est gardée avant chaque ajout, mise à jour ou retrait. Un clic pour y revenir.
+- Dupliquer un environnement, pour essayer des mods sans risque.
+- Raccourci sur le Bureau, avec le logo du jeu, qui lance directement un environnement.
+
 ## 0.4.0
 
 - 91 nouveaux jeux, dont Risk of Rain 2, Hollow Knight: Silksong, Inscryption, Dyson Sphere Program et Among Us.

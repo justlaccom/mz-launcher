@@ -58,6 +58,18 @@ export type SearchItem = {
   other_backend: boolean
 }
 
+/** État des mods gardé avant un changement. */
+export type Snapshot = { id: string; date: string; mods: InstalledMod[] }
+
+export type Diagnosis = {
+  analyzed: boolean
+  played: boolean
+  exit: { seconds: number; success: boolean } | null
+  suspects: { key: string; name: string; enabled: boolean; failed: boolean; errors: number; reason: string }[]
+  other_errors: number
+  samples: string[]
+}
+
 export type Progress = { task: string; label: string; ratio: number | null }
 export type NewInstance = { name: string; game: Game; loader: Loader; game_version: string; loader_version: string }
 
@@ -71,7 +83,8 @@ export const api = {
   remove: (id: string) => invoke<void>('delete_instance', { id }),
   search: (id: string, query: string, kind: Kind, sort: Sort, offset: number) =>
     invoke<{ total: number; items: SearchItem[] }>('search_mods', { id, query, kind, sort, offset }),
-  install: (id: string, key: string, kind: Kind, task: string) => invoke<{ names: string[]; missing: string[] }>('install_mod', { id, key, kind, task }),
+  install: (id: string, key: string, kind: Kind, task: string, checkpoint: boolean) =>
+    invoke<{ names: string[]; missing: string[] }>('install_mod', { id, key, kind, task, checkpoint }),
   importFiles: (id: string, paths: string[]) => invoke<string[]>('import_files', { id, paths }),
   setEnabled: (id: string, key: string, enabled: boolean) => invoke<Instance>('set_enabled', { id, key, enabled }),
   removeMod: (id: string, key: string) => invoke<string[]>('remove_mod', { id, key }),
@@ -85,6 +98,13 @@ export const api = {
     invoke<{ instance: Instance; missing: string[]; changed: string[] }>('import_share', { path, name, task }),
   newerRelease: () => invoke<Release | null>('newer_release'),
   installUpdate: (task: string) => invoke<void>('install_update', { task }),
+  duplicate: (id: string) => invoke<Instance>('duplicate_instance', { id }),
+  history: (id: string) => invoke<Snapshot[]>('history', { id }),
+  restore: (id: string, snapshot: string) => invoke<Instance>('restore', { id, snapshot }),
+  diagnose: (id: string) => invoke<Diagnosis>('diagnose', { id }),
+  openLog: (id: string) => invoke<void>('open_log', { id }),
+  shortcut: (id: string) => invoke<string>('create_shortcut', { id }),
+  takeRequested: () => invoke<string | null>('take_requested'),
 }
 
 export const LOADERS: Record<Loader, string> = {

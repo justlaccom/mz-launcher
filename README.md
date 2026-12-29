@@ -20,6 +20,13 @@ Des environnements de mods séparés pour **99 jeux**, créés en quelques clics
 
 Les dépendances sont installées automatiquement, et retirées quand plus aucun mod n'en a besoin. Un mod peut être désactivé sans être supprimé.
 
+Pour essayer sans casser ce qui marche :
+
+- **Retour en arrière.** La liste des mods, fichiers compris, est gardée avant chaque ajout, mise à jour ou retrait (les dix derniers états). Les réglages des mods ne changent pas.
+- **Copie.** Un environnement se duplique avec ses mods et ses réglages.
+- **Pourquoi ça plante.** Après la partie, le journal de BepInEx ou MelonLoader est lu : les mods qui ne se sont pas chargés ou qui ont signalé des erreurs sont nommés. Pour Minecraft, le diagnostic se consulte à la main.
+- **Raccourci.** Une icône sur le Bureau, avec le logo du jeu, lance directement un environnement.
+
 Un environnement se partage avec un petit fichier `.mz` : il contient la liste des mods et leurs versions, mais aucun mod ni réglage. Celui qui l'ouvre télécharge les mêmes mods depuis Thunderstore ou Modrinth. Les mods ajoutés à la main n'y sont pas.
 
 L'application cherche une nouvelle version au démarrage puis toutes les cinq minutes, et se met à jour en un clic. L'installateur vient des versions publiées ici, et son empreinte SHA-256 est vérifiée avant de le lancer.
@@ -71,7 +78,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build sit
 | `src/shared` | Liste des jeux, couleurs et logo, communs au launcher et au site |
 | `src/site` | Site mz.laccom.net |
 
-Pour essayer une version sans toucher à tes vrais dossiers, définis `MZ_DATA_DIR` et `MZ_MINECRAFT_DIR` avant de lancer l'application.
+Pour essayer une version sans toucher à tes vrais dossiers, définis `MZ_DATA_DIR`, `MZ_MINECRAFT_DIR` et `MZ_DESKTOP_DIR` avant de lancer l'application.
 
 Pour publier une version, décris-la dans `CHANGELOG.md`, change le numéro dans `src/launcher/Cargo.toml` et `src/launcher/src-tauri/tauri.conf.json`, puis pousse un tag `v1.2.3` : GitHub Actions compile et publie l'installateur.
 

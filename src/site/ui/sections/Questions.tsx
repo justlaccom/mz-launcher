@@ -1,4 +1,4 @@
-import { ChevronDown, FilePlus2, FlaskConical, KeyRound, RefreshCw, Save, ShieldAlert, Split, type LucideIcon } from 'lucide-react'
+import { ChevronDown, FilePlus2, FlaskConical, KeyRound, RefreshCw, Save, ShieldAlert, Split, Stethoscope, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { GAMES } from '../games'
 import { Link, REPO, Title, wrap } from '../kit'
@@ -13,6 +13,9 @@ export function Questions() {
         </Question>
         <Question Icon={FlaskConical} q={`Est-ce que les ${GAMES.length} jeux ont été testés ?`}>
           Pour chaque jeu Steam, nous avons installé le vrai chargeur et un vrai mod avec ses dépendances. Le lancement, lui, demande de posséder le jeu : il n'a été essayé qu'avec Schedule I. Si le tien ne démarre pas avec ses mods, <Link href={`${REPO}/issues`}>dis-le sur GitHub</Link>.
+        </Question>
+        <Question Icon={Stethoscope} q="Un mod fait planter mon jeu. Je fais quoi ?">
+          Après la partie, Mz Launcher lit le journal du chargeur et nomme les mods en cause, que tu peux désactiver d'un clic. Tu peux aussi revenir à la liste de mods d'avant ton dernier changement, ou essayer les nouveautés sur une copie de ton environnement.
         </Question>
         <Question Icon={Split} q="J'utilise déjà Vortex. Est-ce que tout va se mélanger ?">
           Non. Les mods déjà placés dans le dossier du jeu sont ignorés par Mz Launcher, et ceux de Mz Launcher ne sont jamais copiés dans ce dossier.
