@@ -139,7 +139,7 @@ mod tests {
         Instance {
             id: "abc".into(),
             name: "Technique".into(),
-            game: Game::Minecraft,
+            game: Game::MINECRAFT,
             loader: Loader::Fabric,
             loader_version: "0.20.1".into(),
             game_version: "1.21.1".into(),

@@ -2,16 +2,29 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Game {
-    Schedule1,
-    Minecraft,
-    LethalCompany,
-    Repo,
-    Peak,
-    Valheim,
-    ContentWarning,
+/// Un jeu pris en charge : Minecraft, ou un jeu Steam décrit dans `shared/games.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub struct Game(&'static str);
+
+impl Game {
+    pub const MINECRAFT: Game = Game("minecraft");
+
+    pub fn from_id(id: &str) -> Option<Game> {
+        if id == Self::MINECRAFT.0 {
+            return Some(Self::MINECRAFT);
+        }
+        crate::unity::games().iter().find(|g| g.id == id).map(|g| Game(g.id))
+    }
+    pub fn id(self) -> &'static str {
+        self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for Game {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(d)?;
+        Game::from_id(&id).ok_or_else(|| serde::de::Error::custom(format!("jeu inconnu : {id}")))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -9,7 +9,9 @@ const TASK = 'create'
 type Props = { state: AppState; initialGame?: Game; progress?: Progress; onClose: () => void; onCreated: (i: Instance) => void; onGames: () => void }
 
 export function CreateDialog({ state, initialGame, progress, onClose, onCreated, onGames }: Props) {
-  const [game, setGame] = useState<Game>(initialGame ?? sortedGames(state)[0])
+  // Seulement ce qui est jouable ici : la liste complète est dans « Jeux ».
+  const games = sortedGames(state).filter((g) => isReady(state, g) || g === 'minecraft' || g === initialGame)
+  const [game, setGame] = useState<Game>(initialGame ?? games[0])
   const [name, setName] = useState('')
   const [mcLoader, setMcLoader] = useState<Loader>('fabric')
   const [versions, setVersions] = useState<string[]>([])
@@ -37,7 +39,7 @@ export function CreateDialog({ state, initialGame, progress, onClose, onCreated,
     }
   }, [game, loader])
 
-  const fallback = `Mon ${gameName}`
+  const fallback = `Mon ${gameName}`.slice(0, 40).trim()
   const missingGame = !!steam && !isReady(state, game)
 
   async function submit(e: FormEvent) {
@@ -59,14 +61,15 @@ export function CreateDialog({ state, initialGame, progress, onClose, onCreated,
         <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
           <div>
             <p className={title}>Jeu</p>
-            <div role="radiogroup" aria-label="Jeu" className="grid grid-cols-3 gap-2">
-              {sortedGames(state).map((g) => (
+            <div role="radiogroup" aria-label="Jeu" className="grid max-h-60 grid-cols-3 gap-2 overflow-y-auto">
+              {games.map((g) => (
                 <button key={g} type="button" role="radio" aria-checked={game === g} onClick={() => setGame(g)} className={`flex min-w-0 items-center gap-2.5 rounded border p-2 text-left font-semibold transition-colors duration-100 ${game === g ? 'border-ink bg-raised' : 'border-line text-soft hover:border-soft hover:text-ink'}`}>
                   <GameLogo game={g} className="size-8" />
                   <span className="min-w-0 leading-tight">{GAMES[g].name}</span>
                 </button>
               ))}
             </div>
+            <p className="mt-2 text-soft">Les jeux trouvés sur ce PC. Le tien n'y est pas ? <LinkButton onClick={onGames}>Voir tous les jeux</LinkButton></p>
           </div>
           <label className="block">
             <span className={title}>Nom</span>
@@ -96,6 +99,7 @@ export function CreateDialog({ state, initialGame, progress, onClose, onCreated,
               {gameName} n'a pas été trouvé dans tes bibliothèques Steam. <LinkButton onClick={onGames}>Indiquer son dossier</LinkButton>
             </Notice>
           )}
+          {steam && !steam.tested && !missingGame && <p className="text-soft">L'installation des mods est vérifiée pour ce jeu, mais nous n'avons pas pu le lancer nous-mêmes.</p>}
           {error && <p role="alert" className="text-alert select-text">{error}</p>}
           <div className="mt-1 flex min-h-9 items-center justify-end gap-2">
             {busy ? (

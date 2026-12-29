@@ -55,14 +55,13 @@ impl Launcher {
 
     /// Dossier du jeu : celui choisi à la main s'il est toujours bon, sinon celui de Steam.
     pub fn game_dir(&self, game: Game) -> Option<PathBuf> {
-        let def = unity::game(game)?;
-        let chosen = self.store.settings().game_dirs.remove(&game).map(PathBuf::from).filter(|d| def.is_dir(d));
-        chosen.or_else(|| steam::find_game(def.app_id)).filter(|d| def.is_dir(d))
+        locate(unity::game(game)?, &self.store.settings(), &steam::libraries())
     }
 
     /// Dossiers de tous les jeux Steam trouvés sur ce PC.
     pub fn game_dirs(&self) -> BTreeMap<Game, PathBuf> {
-        unity::GAMES.into_iter().filter_map(|g| Some((g, self.game_dir(g)?))).collect()
+        let (settings, libraries) = (self.store.settings(), steam::libraries());
+        unity::games().iter().filter_map(|g| Some((g.game(), locate(g, &settings, &libraries)?))).collect()
     }
 
     pub fn set_game_dir(&self, game: Game, dir: Option<PathBuf>) -> Result<()> {
@@ -76,23 +75,30 @@ impl Launcher {
         self.store.save_settings(&settings)
     }
 
-    async fn catalog(&self, game: &UnityGame) -> Result<Catalog> {
-        let slot = self.catalogs.lock().unwrap().entry(game.community).or_default().clone();
+    async fn catalog(&self, community: &'static str) -> Result<Catalog> {
+        let slot = self.catalogs.lock().unwrap().entry(community).or_default().clone();
         let mut slot = slot.lock().await;
         if let Some((at, list)) = slot.as_ref() {
             if at.elapsed() < Duration::from_secs(3 * 3600) {
                 return Ok(list.clone());
             }
         }
-        let list = thunderstore::catalog(&self.net, &self.store.cache(), game.community).await?;
+        let list = thunderstore::catalog(&self.net, &self.store.cache(), community).await?;
         *slot = Some((Instant::now(), list.clone()));
         Ok(list)
     }
 
+    /// Paquet du chargeur qui convient à un jeu et à son moteur.
+    async fn loader_package(&self, game: &UnityGame, backend: Backend) -> Result<thunderstore::Package> {
+        let (community, key) = game.loader_source(backend);
+        let catalog = self.catalog(community).await?;
+        thunderstore::find(&catalog, key).cloned().with_context(|| format!("{} est absent du catalogue de {}", game.loader.name(), game.name))
+    }
+
     /// Versions du chargeur d'un jeu Steam, de la plus récente à la plus ancienne.
     pub async fn loader_versions(&self, game: Game) -> Result<Vec<String>> {
-        let game = steam_game(game)?;
-        Ok(loader_package(&*self.catalog(game).await?, game)?.versions.clone())
+        let backend = self.game_dir(game).map_or(Backend::Il2cpp, |dir| unity::backend(&dir));
+        Ok(self.loader_package(steam_game(game)?, backend).await?.versions)
     }
 
     pub async fn minecraft_versions(&self, loader: Loader) -> Result<Vec<String>> {
@@ -162,7 +168,7 @@ impl Launcher {
         let mut done = Imported { instance: self.create_bare(new, on).await?, missing: vec![], changed: vec![] };
         if let Err(e) = self.install_shared(&share, &mut done, on).await {
             let _ = remove_tree(&self.store.instance_dir(&done.instance.id));
-            if share.game == Game::Minecraft {
+            if share.game == Game::MINECRAFT {
                 let _ = minecraft::remove_profile(&self.minecraft_dir, &done.instance);
             }
             return Err(e);
@@ -174,7 +180,7 @@ impl Launcher {
         let Imported { instance: inst, missing, changed } = done;
         let total = share.mods.len() as f64;
         let catalog = match unity::game(share.game) {
-            Some(game) => Some(self.catalog(game).await?),
+            Some(game) => Some(self.catalog(game.community).await?),
             None => None,
         };
         let ids: Vec<String> = share.mods.iter().map(|m| m.key.clone()).collect();
@@ -227,17 +233,17 @@ impl Launcher {
         step(on, "Préparation du jeu");
         let dir = self.store.game_dir(&inst.id);
         game.mirror(&steam_dir, &dir)?;
-        inst.backend = Some(unity::backend(&dir));
+        let backend = unity::backend(&dir);
+        inst.backend = Some(backend);
 
         step(on, "Lecture du catalogue");
-        let catalog = self.catalog(game).await?;
-        let package = loader_package(&catalog, game)?;
+        let package = self.loader_package(game, backend).await?;
         if inst.loader_version.is_empty() {
             inst.loader_version = package.latest.version_number.clone();
         } else if !package.versions.contains(&inst.loader_version) {
             bail!("Cette version de {name} n'existe pas");
         }
-        let archive = self.store.cache().join(format!("{}-{}.zip", game.package, safe_name(&inst.loader_version)?));
+        let archive = self.store.cache().join(format!("{}-{}.zip", package.full_name, safe_name(&inst.loader_version)?));
         if !archive.is_file() {
             self.net.download(&package.download_url(&inst.loader_version), &archive, &Checksum::None, name, on).await?;
         }
@@ -284,7 +290,7 @@ impl Launcher {
         let mut inst = self.store.load(id)?;
         inst.name = clean_name(name)?;
         self.store.save(&inst)?;
-        if inst.game == Game::Minecraft {
+        if inst.game == Game::MINECRAFT {
             minecraft::upsert_profile(&self.minecraft_dir, &inst, &self.store.game_dir(id))?;
         }
         Ok(inst)
@@ -296,7 +302,7 @@ impl Launcher {
         let inst = self.store.load(id)?;
         let dir = self.store.instance_dir(id);
         tokio::task::spawn_blocking(move || remove_tree(&dir)).await??;
-        if inst.game == Game::Minecraft {
+        if inst.game == Game::MINECRAFT {
             minecraft::remove_profile(&self.minecraft_dir, &inst)?;
         }
         Ok(())
@@ -352,7 +358,7 @@ impl Launcher {
         let inst = self.store.load(id)?;
         match unity::game(inst.game) {
             Some(game) => {
-                let catalog = self.catalog(game).await?;
+                let catalog = self.catalog(game.community).await?;
                 let backend = inst.backend.unwrap_or(Backend::Il2cpp);
                 Ok(thunderstore::search(&catalog, query, sort, offset, PAGE, inst.loader, backend))
             }
@@ -366,15 +372,15 @@ impl Launcher {
         self.ensure_stopped(id)?;
         let mut inst = self.store.load(id)?;
         step(on, "Recherche des dépendances");
-        match inst.game {
-            Game::Minecraft => Ok(Installed { names: self.install_modrinth(&mut inst, key, kind, on).await?, missing: vec![] }),
-            _ => self.install_thunderstore(&mut inst, key, on).await,
+        if inst.game == Game::MINECRAFT {
+            return Ok(Installed { names: self.install_modrinth(&mut inst, key, kind, on).await?, missing: vec![] });
         }
+        self.install_thunderstore(&mut inst, key, on).await
     }
 
     async fn install_thunderstore(&self, inst: &mut Instance, key: &str, on: OnProgress<'_>) -> Result<Installed> {
         let game = steam_game(inst.game)?;
-        let catalog = self.catalog(game).await?;
+        let catalog = self.catalog(game.community).await?;
         let backend = inst.backend.unwrap_or(Backend::Il2cpp);
         let mut plan: Vec<&thunderstore::Package> = vec![];
         // Un pack de mods est composé avec des versions précises : on les respecte.
@@ -650,7 +656,7 @@ impl Launcher {
     pub async fn updates(&self, id: &str) -> Result<Vec<Update>> {
         let inst = self.store.load(id)?;
         if let Some(game) = unity::game(inst.game) {
-            let catalog = self.catalog(game).await?;
+            let catalog = self.catalog(game.community).await?;
             return Ok(inst
                 .mods
                 .iter()
@@ -737,8 +743,9 @@ fn steam_game(game: Game) -> Result<&'static UnityGame> {
     unity::game(game).context("Ce jeu ne passe pas par Steam")
 }
 
-fn loader_package<'a>(catalog: &'a [thunderstore::Package], game: &UnityGame) -> Result<&'a thunderstore::Package> {
-    thunderstore::find(catalog, game.package).with_context(|| format!("{} est absent du catalogue de {}", game.loader.name(), game.name))
+fn locate(game: &UnityGame, settings: &Settings, libraries: &[PathBuf]) -> Option<PathBuf> {
+    let chosen = settings.game_dirs.get(&game.game()).map(PathBuf::from).filter(|d| game.is_dir(d));
+    chosen.or_else(|| steam::find_game(libraries, game.app_id)).filter(|d| game.is_dir(d))
 }
 
 fn clean_name(name: &str) -> Result<String> {
@@ -816,6 +823,10 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    fn game(id: &str) -> Game {
+        Game::from_id(id).unwrap()
+    }
+
     fn zip_of(path: &Path, files: &[&str]) {
         let mut z = zip::ZipWriter::new(fs::File::create(path).unwrap());
         for f in files {
@@ -826,7 +837,7 @@ mod tests {
     }
 
     fn setup(tmp: &Path) -> (Launcher, String) {
-        setup_for(tmp, Game::Schedule1, Loader::MelonLoader)
+        setup_for(tmp, game("schedule1"), Loader::MelonLoader)
     }
 
     fn setup_for(tmp: &Path, game: Game, loader: Loader) -> (Launcher, String) {
@@ -881,7 +892,7 @@ mod tests {
     #[tokio::test]
     async fn mod_bepinex_importer_desactiver_retirer() {
         let tmp = tempfile::tempdir().unwrap();
-        let (l, id) = setup_for(tmp.path(), Game::Repo, Loader::BepInEx);
+        let (l, id) = setup_for(tmp.path(), game("repo"), Loader::BepInEx);
         let archive = tmp.path().join("Pack.zip");
         zip_of(&archive, &["icon.png", "Pack.dll", "BepInEx/patchers/P.dll", "assets/x.repobundle", "config/pack.cfg"]);
         let dll = tmp.path().join("Seul.dll");
@@ -911,12 +922,12 @@ mod tests {
         let (l, _) = setup(tmp.path());
         let dir = tmp.path().join("PEAK");
         fs::create_dir_all(dir.join("PEAK_Data")).unwrap();
-        assert!(l.set_game_dir(Game::Peak, Some(dir.clone())).is_err());
+        assert!(l.set_game_dir(game("peak"), Some(dir.clone())).is_err());
         fs::write(dir.join("PEAK.exe"), b"x").unwrap();
-        l.set_game_dir(Game::Peak, Some(dir.clone())).unwrap();
-        assert_eq!(l.game_dirs().get(&Game::Peak), Some(&dir));
-        assert!(l.set_game_dir(Game::Minecraft, Some(dir)).is_err());
-        l.set_game_dir(Game::Peak, None).unwrap();
+        l.set_game_dir(game("peak"), Some(dir.clone())).unwrap();
+        assert_eq!(l.game_dirs().get(&game("peak")), Some(&dir));
+        assert!(l.set_game_dir(Game::MINECRAFT, Some(dir)).is_err());
+        l.set_game_dir(game("peak"), None).unwrap();
         assert!(l.store.settings().game_dirs.is_empty());
     }
 

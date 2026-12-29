@@ -1,0 +1,61 @@
+import { useState, type CSSProperties } from 'react'
+import { useScroll } from '../motion'
+import type { Mod } from '../games'
+import { ModIcon, Title, wrap } from '../kit'
+
+const STEPS = [
+  ['Crée un environnement', 'Choisis ton jeu. Mz Launcher en fait un reflet et y installe le chargeur de mods. Dans le dossier de Steam, rien n\'est écrit.'],
+  ['Ajoute tes mods', 'Installe-les en un clic depuis le catalogue. Les mods dont ils ont besoin arrivent avec eux.'],
+  ['Joue, et recommence', 'Fais un autre environnement pour d\'autres mods. Chacun reste de son côté, et ton jeu d\'origine n\'a pas bougé.'],
+]
+
+/** Les couches posées sur le jeu : hauteur, moment où elles arrivent (de 0 à 1), et nom. */
+const PLATES: { z: number; at: number; mod: Mod; name: string }[] = [
+  { z: 1, at: 0.06, mod: 'BepInEx', name: 'BepInEx, le chargeur' },
+  { z: 2, at: 0.3, mod: 'MenuLib', name: 'MenuLib' },
+  { z: 3, at: 0.4, mod: 'MoreHead', name: 'MoreHead' },
+  { z: 4, at: 0.5, mod: 'REPOConfig', name: 'REPOConfig' },
+]
+const OTHERS: Mod[] = ['BepInEx', 'REPOLib', 'Wesleys Enemies', 'MorePlayers']
+const at = (z: number, start: number) => ({ '--z': z, '--t': start }) as CSSProperties
+
+export function Layers() {
+  const [step, setStep] = useState(0)
+  const ref = useScroll<HTMLElement>(
+    (box, height) => -box.top / (box.height - height),
+    (p) => setStep(p < 0.26 ? 0 : p < 0.66 ? 1 : 2),
+  )
+  return (
+    <section ref={ref} id="principe" className="layers">
+      <div className="layers-view">
+        <div className={`${wrap} layers-grid`}>
+          <div>
+            <Title>Tes mods se posent par-dessus</Title>
+            <ol className="mt-8 space-y-6 sm:mt-10 sm:space-y-8">
+              {STEPS.map(([title, text], i) => (
+                <li key={title} className="step" data-on={i === step || undefined}>
+                  <h3 className="text-lg font-semibold sm:text-xl">{i + 1}. {title}</h3>
+                  <p className="mt-1.5 max-w-[46ch] text-soft">{text}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="stack" aria-hidden="true">
+            <div className="scene">
+              <div className="plate original"><img src="/covers/repo.webp" alt="" /></div>
+              <div className="environment first">
+                {PLATES.map((p) => <div key={p.name} className="plate" style={at(p.z, p.at)}><ModIcon mod={p.mod} className="w-3/5" /></div>)}
+              </div>
+              <div className="environment second">
+                {OTHERS.map((mod, i) => <div key={mod} className="plate" style={at(i + 1, 0.74 + i * 0.03)}><ModIcon mod={mod} className="w-3/5" /></div>)}
+              </div>
+            </div>
+            <p className="tag" style={{ '--z': -0.45 } as CSSProperties}>R.E.P.O., ton jeu</p>
+            {PLATES.map((p) => <p key={p.name} className="tag passing" style={at(p.z, p.at)}>{p.name}</p>)}
+            <p className="tag late" style={at(2.1, 0.84)}>Deux environnements</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}

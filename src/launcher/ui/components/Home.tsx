@@ -2,10 +2,10 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { Boxes, Download, Gamepad2, Info, Play, Plus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { api, GAMES, LOADERS, sortedGames, type AppState, type Game } from '../api'
+import { api, GAMES, isReady, LOADERS, matches, sortedGames, type AppState, type Game } from '../api'
 import { cannotPlay, instanceMenu, type InstanceActions } from '../menu'
 import { GameCover, GameLogo } from './GameArt'
-import { Button, LinkButton, Notice, Table, td, th } from './kit'
+import { Button, LinkButton, Notice, SearchField, Table, td, th } from './kit'
 import { Page, type Section } from './Page'
 
 const REPO = 'https://github.com/justlaccom/mz-launcher'
@@ -113,10 +113,64 @@ function Environments(actions: InstanceActions) {
 type GamesProps = Pick<Props, 'onCreate' | 'refresh'> & { state: AppState }
 
 function Games({ state, onCreate, refresh }: GamesProps) {
+  const [query, setQuery] = useState('')
+  const found = sortedGames(state).filter((g) => matches(g, query))
+  // Un jeu désinstallé reste en haut tant qu'il a un environnement : il faut pouvoir indiquer son dossier.
+  const here = found.filter((g) => g === 'minecraft' || isReady(state, g) || state.instances.some((i) => i.game === g))
+  const others = found.filter((g) => !here.includes(g))
+  const title = 'px-5 pt-5 pb-1 font-semibold'
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      {sortedGames(state).map((g) => (GAMES[g].steam ? <SteamGame key={g} game={g} state={state} onCreate={onCreate} refresh={refresh} /> : <Minecraft key={g} state={state} onCreate={onCreate} />))}
-    </div>
+    <>
+      <div className="border-b border-line px-5 py-3">
+        <SearchField placeholder="Chercher un jeu" value={query} onChange={setQuery} />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {here.map((g) => (GAMES[g].steam ? <SteamGame key={g} game={g} state={state} onCreate={onCreate} refresh={refresh} /> : <Minecraft key={g} state={state} onCreate={onCreate} />))}
+        {others.length > 0 && (
+          <section aria-label="Autres jeux" className="pb-5">
+            <h2 className={title}>{others.length > 1 ? `${others.length} autres jeux pris en charge` : 'Un autre jeu pris en charge'}</h2>
+            <p className="px-5 text-soft">Ils apparaissent en haut dès que Steam les a installés. Si le tien est ailleurs, indique son dossier.</p>
+            <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-x-2 px-3">
+              {others.map((g) => <OtherGame key={g} game={g} refresh={refresh} />)}
+            </ul>
+          </section>
+        )}
+        {!found.length && <p className="p-10 text-center text-soft">Aucun jeu ne correspond. <LinkButton onClick={() => openUrl(`${REPO}/issues/new`)}>Le proposer sur GitHub</LinkButton></p>}
+      </div>
+    </>
+  )
+}
+
+/** Enregistre le dossier d'un jeu, choisi à la main ou retrouvé par Steam. */
+function useGameDir(game: Game, refresh: () => Promise<void>) {
+  const [error, setError] = useState('')
+  async function change(to: string | null) {
+    try {
+      await api.setGameDir(game, to)
+      setError('')
+      await refresh()
+    } catch (e) {
+      setError(String(e))
+    }
+  }
+  async function choose() {
+    const to = await open({ directory: true })
+    if (to) await change(to)
+  }
+  return { error, choose, detect: () => change(null) }
+}
+
+function OtherGame({ game, refresh }: { game: Game; refresh: () => Promise<void> }) {
+  const { error, choose } = useGameDir(game, refresh)
+  return (
+    <li className="rounded px-2 py-1.5 transition-colors duration-100 hover:bg-raised/60">
+      <div className="flex items-center gap-3">
+        <GameLogo game={game} className="size-8" />
+        <span className="min-w-0 flex-1 leading-tight">{GAMES[game].name}</span>
+        <Button look="quiet" onClick={choose} aria-label={`Choisir son dossier : ${GAMES[game].name}`}>Choisir son dossier</Button>
+      </div>
+      {error && <p role="alert" className="mt-1 text-alert">{error}</p>}
+    </li>
   )
 }
 
@@ -134,27 +188,19 @@ function GameRow({ game, summary, children }: { game: Game; summary: string; chi
 }
 
 function SteamGame({ game, state, onCreate, refresh }: GamesProps & { game: Game }) {
-  const [error, setError] = useState('')
-  const { exe, loader } = GAMES[game].steam!
+  const { error, choose, detect } = useGameDir(game, refresh)
+  const { exe, loader, tested } = GAMES[game].steam!
   const dir = state.game_dirs[game]
-  async function change(to: string | null) {
-    try {
-      await api.setGameDir(game, to)
-      setError('')
-      await refresh()
-    } catch (e) {
-      setError(String(e))
-    }
-  }
   return (
     <GameRow game={game} summary={`Chargeur ${LOADERS[loader]}, mods de Thunderstore.`}>
       <p className="mt-2.5 break-all select-text">{dir?.replaceAll('/', '\\') ?? `Introuvable dans tes bibliothèques Steam. S'il est installé ailleurs, choisis le dossier qui contient « ${exe} ».`}</p>
       {!dir && state.instances.some((i) => i.game === game) && <Notice className="mt-2.5">Tes environnements {GAMES[game].name} ne pourront pas démarrer tant que le jeu est introuvable.</Notice>}
+      {dir && !tested && <p className="mt-1 text-soft">Installation des mods vérifiée, mais nous n'avons pas pu lancer ce jeu nous-mêmes. <LinkButton onClick={() => openUrl(`${REPO}/issues`)}>Signaler un problème</LinkButton></p>}
       {error && <p role="alert" className="mt-2 text-alert">{error}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {dir && <Button look="primary" onClick={() => onCreate(game)}>Créer un environnement</Button>}
-        <Button onClick={async () => { const to = await open({ directory: true }); if (to) change(to) }}>Choisir un dossier</Button>
-        <Button look="quiet" onClick={() => change(null)}>Détecter avec Steam</Button>
+        <Button onClick={choose}>Choisir un dossier</Button>
+        <Button look="quiet" onClick={detect}>Détecter avec Steam</Button>
       </div>
     </GameRow>
   )

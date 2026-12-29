@@ -1,12 +1,15 @@
 //! Vérification de bout en bout contre les vrais catalogues.
 //! Usage : e2e <dossier de travail vide> <scénario>
-//! Scénarios : schedule, lethalcompany, repo, peak, valheim, contentwarning (avec un faux dossier de jeu), fabric, quilt, neoforge, forge:<version de Minecraft>
+//! Scénarios : l'identifiant d'un jeu Steam (avec un faux dossier de jeu), fabric, quilt, neoforge, forge:<version de Minecraft>,
+//! ou jeux:<n>/<total> : le chargeur et un mod de chaque jeu Steam, par tranche.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use mz_core::model::*;
-use mz_core::{unity, Launcher};
+use futures_util::{stream, StreamExt};
+use mz_core::unity::{self, UnityGame};
+use mz_core::Launcher;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -21,21 +24,21 @@ async fn main() -> Result<()> {
         }
     };
     let (name, game_version) = scenario.split_once(':').unwrap_or((&scenario, ""));
+    if name == "jeux" {
+        return every_game(&root, game_version).await;
+    }
     let (game, loader) = match name {
-        "schedule" => (Game::Schedule1, Loader::MelonLoader),
-        "lethalcompany" => (Game::LethalCompany, Loader::BepInEx),
-        "repo" => (Game::Repo, Loader::BepInEx),
-        "peak" => (Game::Peak, Loader::BepInEx),
-        "valheim" => (Game::Valheim, Loader::BepInEx),
-        "contentwarning" => (Game::ContentWarning, Loader::BepInEx),
-        "fabric" => (Game::Minecraft, Loader::Fabric),
-        "quilt" => (Game::Minecraft, Loader::Quilt),
-        "neoforge" => (Game::Minecraft, Loader::NeoForge),
-        "forge" => (Game::Minecraft, Loader::Forge),
-        _ => bail!("scénario inconnu"),
+        "fabric" => (Game::MINECRAFT, Loader::Fabric),
+        "quilt" => (Game::MINECRAFT, Loader::Quilt),
+        "neoforge" => (Game::MINECRAFT, Loader::NeoForge),
+        "forge" => (Game::MINECRAFT, Loader::Forge),
+        id => {
+            let def = unity::games().iter().find(|g| g.id == id).context("scénario inconnu")?;
+            (def.game(), def.loader)
+        }
     };
     let mut version = game_version.to_owned();
-    if game == Game::Minecraft {
+    if game == Game::MINECRAFT {
         let all = l.minecraft_versions(loader).await?;
         println!("{} versions, de {} à {}", all.len(), all[0], all[all.len() - 1]);
         if version.is_empty() {
@@ -43,12 +46,7 @@ async fn main() -> Result<()> {
         }
     }
     if let Some(def) = unity::game(game) {
-        // Un faux dossier de jeu suffit : on vérifie l'installation, pas le lancement.
-        let dir = root.join("steam");
-        let data = dir.join(format!("{}_Data", def.exe.trim_end_matches(".exe")));
-        std::fs::create_dir_all(data)?;
-        std::fs::write(dir.join(def.exe), b"")?;
-        l.set_game_dir(game, Some(dir))?;
+        fake_game(&l, def, &root.join("steam"), false)?;
         println!("{} versions de {}", l.loader_versions(game).await?.len(), loader.name());
     }
     let new = NewInstance { name: format!("Test {scenario}"), game, loader, game_version: version, loader_version: String::new() };
@@ -116,4 +114,116 @@ async fn main() -> Result<()> {
     l.delete(&inst.id).await?;
     println!("OK {scenario}");
     Ok(())
+}
+
+/// Un faux dossier de jeu suffit : on vérifie l'installation, pas le lancement.
+fn fake_game(l: &Launcher, def: &UnityGame, dir: &Path, il2cpp: bool) -> Result<()> {
+    std::fs::create_dir_all(dir.join(format!("{}_Data", def.exe.trim_end_matches(".exe"))))?;
+    std::fs::write(dir.join(def.exe), b"")?;
+    if il2cpp {
+        std::fs::write(dir.join("GameAssembly.dll"), b"")?;
+    }
+    l.set_game_dir(def.game(), Some(dir.to_owned()))
+}
+
+async fn every_game(root: &Path, slice: &str) -> Result<()> {
+    let (n, total) = slice.split_once('/').context("tranche attendue : n/total")?;
+    let (n, total): (usize, usize) = (n.parse()?, total.parse()?);
+    let games: Vec<&UnityGame> = unity::games().iter().skip(n).step_by(total).collect();
+    let results: Vec<bool> = stream::iter(&games)
+        .map(|def| async move {
+            let done = one_game(&root.join(def.id), def).await;
+            match &done {
+                Ok(text) => println!("OK {} : {text}", def.id),
+                Err(e) => println!("! {} : {e:#}", def.id),
+            }
+            done.is_ok()
+        })
+        .buffer_unordered(5)
+        .collect()
+        .await;
+    let ok = results.iter().filter(|r| **r).count();
+    println!("{ok} sur {}", games.len());
+    ensure!(ok == games.len(), "des jeux échouent");
+    Ok(())
+}
+
+async fn one_game(root: &Path, def: &UnityGame) -> Result<String> {
+    let l = Launcher::new(root.join("data"), root.join("minecraft"))?;
+    let il2cpp = def.package.contains("IL2CPP") || ["v-rising", "among-us", "core-keeper", "lost-skies", "crab-game", "schedule1"].contains(&def.id);
+    let steam = root.join("steam");
+    fake_game(&l, def, &steam, il2cpp)?;
+    let before = files(&steam)?;
+    let new = NewInstance { name: "Essai".into(), game: def.game(), loader: def.loader, game_version: String::new(), loader_version: String::new() };
+    let inst = l.create(new, &|_| {}).await?;
+    let dir = l.store().game_dir(&inst.id);
+
+    // Tout ce que le chargeur ira chercher au démarrage du jeu doit être là.
+    let mut version = format!("{} {}", def.package, inst.loader_version);
+    if def.loader == Loader::BepInEx {
+        let ini = std::fs::read_to_string(dir.join("doorstop_config.ini"))?;
+        let mut target = false;
+        for line in ini.lines().filter(|l| !l.trim_start().starts_with(['#', ';'])) {
+            let Some((key, value)) = line.split_once('=') else { continue };
+            let (key, value) = (key.trim().to_lowercase().replace('_', ""), value.trim());
+            if key == "enabled" {
+                ensure!(value.eq_ignore_ascii_case("true"), "chargeur désactivé");
+            }
+            if ["targetassembly", "coreclrpath", "corlibdir", "configdir", "dllsearchpathoverride"].contains(&key.as_str()) && !value.is_empty() {
+                ensure!(dir.join(value.replace('\\', "/")).exists(), "{key} : {value} est absent");
+                target |= key == "targetassembly";
+            }
+        }
+        ensure!(target, "le chargeur ne vise aucun fichier");
+        let core = dir.join("BepInEx/core");
+        let for_il2cpp = core.join("BepInEx.Unity.IL2CPP.dll").exists() || core.join("BepInEx.IL2CPP.dll").exists();
+        ensure!(for_il2cpp == il2cpp, "chargeur IL2CPP : {for_il2cpp}, attendu : {il2cpp}");
+        if for_il2cpp {
+            version += " (IL2CPP)";
+        }
+    }
+
+    // Le mod le plus téléchargé qui s'installe et contient du code. Un pack entier serait inutilement long.
+    let page = l.search(&inst.id, "", Kind::Mod, Sort::Downloads, 0).await?;
+    let (mut tried, mut installed) = (vec![], None);
+    for item in page.items.iter().filter(|i| !i.name.to_lowercase().contains("pack")).take(6) {
+        match l.install(&inst.id, &item.key, Kind::Mod, &|_| {}).await {
+            Ok(done) => {
+                let state = l.open(&inst.id).await?;
+                let m = state.mods.iter().find(|m| m.key == item.key).context("mod absent après installation")?;
+                ensure!(m.files.iter().all(|f| dir.join(f).is_file()), "fichiers absents");
+                if m.files.iter().any(|f| f.to_lowercase().ends_with(".dll")) {
+                    // Un mod compilé pour l'autre moteur ne se chargerait pas.
+                    let code: Vec<Vec<u8>> = m.files.iter().filter(|f| f.ends_with(".dll")).map(|f| std::fs::read(dir.join(f))).collect::<Result<_, _>>()?;
+                    let has = |word: &str| code.iter().any(|c| c.windows(word.len()).any(|w| w == word.as_bytes()));
+                    let other = def.loader == Loader::BepInEx && !il2cpp && (has("BepInEx.Unity.IL2CPP") || has("Il2CppInterop")) && !has("BaseUnityPlugin");
+                    let old = def.loader == Loader::BepInEx && il2cpp && has("BaseUnityPlugin") && !has("BasePlugin");
+                    installed = Some(format!("{} {} ({} en tout){}", m.name, m.version, done.names.len(), if other || old { " MOTEUR ?" } else { "" }));
+                    break;
+                }
+            }
+            Err(e) => tried.push(format!("{} : {e:#}", item.key)),
+        }
+    }
+    let installed = installed.with_context(|| format!("aucun mod sur {} : {tried:?}", page.total))?;
+    while let Some(m) = l.open(&inst.id).await?.mods.first() {
+        l.remove(&inst.id, &m.key).await?;
+    }
+    l.delete(&inst.id).await?;
+    ensure!(files(&steam)? == before, "le dossier du jeu a changé");
+    Ok(format!("{version} ; {installed}{}", if tried.is_empty() { String::new() } else { format!(" ; refusés : {tried:?}") }))
+}
+
+/// Contenu d'un dossier, pour vérifier que rien n'y a bougé.
+fn files(dir: &Path) -> Result<Vec<(PathBuf, u64)>> {
+    let mut all = vec![];
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            all.extend(files(&path)?);
+        }
+        all.push((path.clone(), path.metadata()?.len()));
+    }
+    all.sort();
+    Ok(all)
 }

@@ -79,7 +79,7 @@ impl Share {
             bail!("Ce fichier vient d'une version plus récente de Mz Launcher. Mets l'application à jour pour l'ouvrir.");
         }
         let share: Self = serde_json::from_slice(data).map_err(unreadable)?;
-        let source = if share.game == Game::Minecraft { Source::Modrinth } else { Source::Thunderstore };
+        let source = if share.game == Game::MINECRAFT { Source::Modrinth } else { Source::Thunderstore };
         let valid = plain(&share.loader_version)
             && (share.game_version.is_empty() || plain(&share.game_version))
             && share.mods.iter().all(|m| m.source == source && plain(&m.key) && (source == Source::Modrinth || plain(&m.version)));

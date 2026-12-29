@@ -1,22 +1,22 @@
 # Mz Launcher
 
-Des environnements de mods séparés pour **Schedule I**, **Minecraft**, **Lethal Company**, **R.E.P.O.**, **PEAK**, **Valheim** et **Content Warning**, créés en quelques clics. Gratuit, open source, pour Windows 10 et 11.
+Des environnements de mods séparés pour **99 jeux**, créés en quelques clics : Minecraft, Schedule I, Lethal Company, Valheim, Risk of Rain 2, R.E.P.O. et [tous les autres](#jeux-pris-en-charge). Gratuit, open source, pour Windows 10 et 11.
 
 [Télécharger](https://github.com/justlaccom/mz-launcher/releases/latest/download/MzLauncher-Setup.exe) | [Site](https://mz.laccom.net)
 
 ![Les mods installés dans un environnement](docs/mods.png)
 
-*English: a Windows mod launcher that keeps each modded setup of Schedule I, Minecraft, Lethal Company, R.E.P.O., PEAK, Valheim and Content Warning in its own isolated environment. The interface is in French; contributions to translate it are welcome.*
+*English: a Windows mod launcher that keeps each modded setup in its own isolated environment, for 99 games: Minecraft, Schedule I, Lethal Company, Valheim, Risk of Rain 2, R.E.P.O. and more. The interface is in French; contributions to translate it are welcome.*
 
 ## Ce qu'il fait
 
-| | Schedule I | Lethal Company, R.E.P.O., PEAK, Valheim, Content Warning | Minecraft Java |
-| --- | --- | --- | --- |
-| Chargeurs | MelonLoader | BepInEx | Fabric (avec Fabric API), NeoForge, Forge (1.12.2 et plus), Quilt |
-| Catalogue | Thunderstore | Thunderstore, packs de mods compris | Modrinth : mods, packs de ressources, shaders |
-| Fichiers acceptés | `.zip`, `.dll` | `.zip`, `.dll` | `.jar`, `.zip` |
-| Lancement | Direct, Steam ouvert | Direct, Steam ouvert | Par le launcher officiel, avec un profil dédié |
-| Sauvegardes | Communes à tous les environnements | Communes à tous les environnements | Propres à chaque environnement |
+| | Jeux Steam | Minecraft Java |
+| --- | --- | --- |
+| Chargeurs | BepInEx ou MelonLoader, selon le jeu | Fabric (avec Fabric API), NeoForge, Forge (1.12.2 et plus), Quilt |
+| Catalogue | Thunderstore, packs de mods compris | Modrinth : mods, packs de ressources, shaders |
+| Fichiers acceptés | `.zip`, `.dll` | `.jar`, `.zip` |
+| Lancement | Direct, Steam ouvert | Par le launcher officiel, avec un profil dédié |
+| Sauvegardes | Communes à tous les environnements | Propres à chaque environnement |
 
 Les dépendances sont installées automatiquement, et retirées quand plus aucun mod n'en a besoin. Un mod peut être désactivé sans être supprimé.
 
@@ -34,11 +34,19 @@ Les environnements sont rangés dans `%LOCALAPPDATA%\MzLauncher`.
 
 ## Limites connues
 
-- Les cinq jeux BepInEx sont nouveaux : l'installation de leurs mods est testée avec les vrais catalogues, mais pas encore le lancement des vrais jeux. [Signale](https://github.com/justlaccom/mz-launcher/issues) ce qui ne marche pas.
+- Pour chaque jeu Steam, l'installation du chargeur et d'un mod est testée avec les vrais catalogues. Le lancement n'a été essayé qu'avec Schedule I, parce qu'il faut posséder le jeu. L'application le dit au moment de créer l'environnement. [Signale](https://github.com/justlaccom/mz-launcher/issues) ce qui ne marche pas.
 - Un mod retiré du catalogue par Thunderstore n'est jamais installé, même si un pack le demande. L'application te dit lesquels manquent.
 - L'installateur n'est pas signé : Windows SmartScreen affiche un avertissement. L'empreinte SHA-256 est publiée avec chaque version.
 - Nexus Mods et CurseForge ne sont pas intégrés. Télécharge le fichier sur leur site, puis dépose-le dans la fenêtre.
 - Un mod trop ancien pour la version actuelle du jeu peut s'installer sans fonctionner.
+
+## Jeux pris en charge
+
+Minecraft Java, et ces jeux Steam :
+
+10 Million Pixels, 20 Minutes Till Dawn, 9 Kings, A Gentlemen's Dispute, Across the Obelisk, Against the Storm, Ale & Tale Tavern, Among Us, ATLYSS, Atomicrops, Bad North, Big Walk, Bomb Rush Cyberfunk, Bopl Battle, Burglin' Gnomes, Casualties: Unknown, Chrono Ark, CloverPit, Content Warning, Core Keeper, Crab Game, CRACK, Crashout Crew, Cult of the Lamb, Dice Kingdoms, Distance, Dyson Sphere Program, Easy Delivery Co, Enter the Gungeon, Erenshor, FATE: Reawakened, For The King, Gamble With Your Friends, Gladio Mori, Graveyard Keeper 2, Hollow Knight: Silksong, House of Legacy, How to Fish, Human Fall Flat, Inscryption, Last Train Outta' Wormtown, Lethal Company, Lethal League Blaze, Lost Skies, Lucky Shot, Lycans, Mage Arena, Magicraft, Megabonk, Monster Train 2, Muck, Mycopunk, Old Market Simulator, On-Together, Ostranauts, Outward, Outward Definitive Edition, PEAK, Peglin, Potion Craft, R.E.P.O., Receiver 2, Risk of Rain 2, Roadside Research, Rogue Tower, ROUNDS, Sailwind, Schedule I, Shift At Midnight, Skul: The Hero Slayer, Slip & Skid, Sons of the Forest, Space Cat Digger, Stacklands, STAGE TOUR, Stick Fight: The Game, Stolen Realm, Stonewards, STRAFTAT, SULFUR, Sunkenland, Super Battle Golf, Super Fantasy Kingdom, Supermarket Together, TaleSpire, TCG Card Shop Simulator, Techtonica, The Spell Brigade, Totally Accurate Battle Simulator (TABS), Touhou: Lost Branch of Legend, Trombone Champ, Ultimate Chicken Horse, V Rising, Valheim, White Knuckle, Wizard of Legend, Wrestling Empire, YAPYAP.
+
+Pour en ajouter un, il suffit d'une ligne dans `src/shared/games.json`, si le jeu utilise Unity et que son catalogue est sur Thunderstore.
 
 ## Développement
 
@@ -60,7 +68,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build sit
 | `src/launcher/core` | Cœur en Rust : jeux, chargeurs, catalogues, installation des mods |
 | `src/launcher/src-tauri` | Fenêtre et commandes Tauri |
 | `src/launcher/ui` | Interface React et Tailwind CSS |
-| `src/shared` | Couleurs et logo, communs au launcher et au site |
+| `src/shared` | Liste des jeux, couleurs et logo, communs au launcher et au site |
 | `src/site` | Site mz.laccom.net |
 
 Pour essayer une version sans toucher à tes vrais dossiers, définis `MZ_DATA_DIR` et `MZ_MINECRAFT_DIR` avant de lancer l'application.

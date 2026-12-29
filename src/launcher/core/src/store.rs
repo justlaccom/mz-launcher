@@ -52,7 +52,9 @@ impl Store {
         let raw = fs::read(self.root.join("settings.json")).ok();
         let mut settings: Settings = raw.and_then(|r| serde_json::from_slice(&r).ok()).unwrap_or_default();
         if let Some(dir) = settings.schedule_dir.take() {
-            settings.game_dirs.entry(Game::Schedule1).or_insert(dir);
+            if let Some(game) = Game::from_id("schedule1") {
+                settings.game_dirs.entry(game).or_insert(dir);
+            }
         }
         settings
     }
@@ -72,7 +74,7 @@ mod tests {
         let store = Store::new(tmp.path().to_path_buf());
         fs::write(tmp.path().join("settings.json"), r#"{ "schedule_dir": "D:/Jeux/Schedule I" }"#).unwrap();
         let settings = store.settings();
-        assert_eq!(settings.game_dirs[&Game::Schedule1], "D:/Jeux/Schedule I");
+        assert_eq!(settings.game_dirs[&Game::from_id("schedule1").unwrap()], "D:/Jeux/Schedule I");
         store.save_settings(&settings).unwrap();
         assert_eq!(store.settings().game_dirs, settings.game_dirs);
     }

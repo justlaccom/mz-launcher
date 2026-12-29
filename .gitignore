@@ -5,3 +5,5 @@ src/*/dist/
 src/launcher/src-tauri/icons/
 src/launcher/src-tauri/gen/
 .env*
+src/site/public/covers/
+src/site/public/icons/

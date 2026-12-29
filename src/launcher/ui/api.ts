@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
+import steamGames from '../../shared/games.json'
 
-export type Game = 'schedule1' | 'minecraft' | 'lethalcompany' | 'repo' | 'peak' | 'valheim' | 'contentwarning'
+/** Identifiant d'un jeu : « minecraft », ou un jeu Steam de `shared/games.json`. */
+export type Game = string
 export type Loader = 'melonloader' | 'bepinex' | 'fabric' | 'quilt' | 'neoforge' | 'forge'
 export type Kind = 'mod' | 'resourcepack' | 'shader'
 export type Sort = 'relevance' | 'downloads' | 'updated'
@@ -94,30 +96,37 @@ export const LOADERS: Record<Loader, string> = {
   forge: 'Forge',
 }
 
-/** Jeu installé par Steam : son exécutable et l'unique chargeur utilisé pour ses mods. */
-type SteamGame = { exe: string; loader: Loader }
-/** Logo et affiche officiels, hébergés par Thunderstore. */
-const art = (name: string) => {
-  const base = `https://gcdn.thunderstore.io/assets/${name}/${name}`
-  return { logo: `${base}-icon-192x192.webp`, cover: `${base}-cover-360x480.webp` }
+type GameInfo = {
+  name: string
+  logo: string
+  cover?: string
+  /** Jeu installé par Steam : son exécutable, l'unique chargeur utilisé pour ses mods, et si on a pu le lancer pour de vrai. */
+  steam?: { exe: string; loader: Loader; tested: boolean }
 }
 
-export const GAMES: Record<Game, { name: string; logo: string; cover?: string; steam?: SteamGame }> = {
-  schedule1: { name: 'Schedule I', ...art('schedule-i'), steam: { exe: 'Schedule I.exe', loader: 'melonloader' } },
-  minecraft: { name: 'Minecraft', logo: 'https://www.minecraft.net/etc.clientlibs/minecraftnet/clientlibs/clientlib-site/resources/android-icon-192x192.png' },
-  lethalcompany: { name: 'Lethal Company', ...art('lethal-company'), steam: { exe: 'Lethal Company.exe', loader: 'bepinex' } },
-  repo: { name: 'R.E.P.O.', ...art('repo'), steam: { exe: 'REPO.exe', loader: 'bepinex' } },
-  peak: { name: 'PEAK', ...art('peak'), steam: { exe: 'PEAK.exe', loader: 'bepinex' } },
-  valheim: { name: 'Valheim', ...art('valheim'), steam: { exe: 'valheim.exe', loader: 'bepinex' } },
-  contentwarning: { name: 'Content Warning', ...art('content-warning'), steam: { exe: 'Content Warning.exe', loader: 'bepinex' } },
-}
+const fromSteam = steamGames.map((g): [Game, GameInfo] => {
+  // Logo et affiche officiels, hébergés par Thunderstore.
+  const base = `https://gcdn.thunderstore.io/assets/${g.community}/${g.community}`
+  return [g.id, { name: g.name, logo: `${base}-icon-192x192.webp`, cover: `${base}-cover-360x480.webp`, steam: { exe: g.exe, loader: g.loader as Loader, tested: !!g.tested } }]
+})
+
+/** Du plus au moins fourni en mods, après les deux premiers jeux de l'application. */
+export const GAMES: Record<Game, GameInfo> = Object.fromEntries([
+  fromSteam[0],
+  ['minecraft', { name: 'Minecraft', logo: 'https://www.minecraft.net/etc.clientlibs/minecraftnet/clientlibs/clientlib-site/resources/android-icon-192x192.png' }],
+  ...fromSteam.slice(1),
+])
 
 /** Le jeu est-il sur ce PC ? */
 export const isReady = (state: AppState, game: Game) => (GAMES[game].steam ? !!state.game_dirs[game] : state.minecraft_launcher)
 
 /** Tous les jeux, ceux de ce PC en premier. */
 export const sortedGames = (state: AppState) =>
-  (Object.keys(GAMES) as Game[]).sort((a, b) => Number(isReady(state, b)) - Number(isReady(state, a)))
+  Object.keys(GAMES).sort((a, b) => Number(isReady(state, b)) - Number(isReady(state, a)))
+
+/** Sans accents, majuscules ni ponctuation : « repo » trouve « R.E.P.O. ». */
+const plain = (text: string) => text.normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '')
+export const matches = (game: Game, query: string) => plain(GAMES[game].name).includes(plain(query))
 
 export const KINDS: Record<Kind, string> = { mod: 'Mods', resourcepack: 'Packs de ressources', shader: 'Shaders' }
 

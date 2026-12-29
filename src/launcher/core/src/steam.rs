@@ -30,17 +30,22 @@ pub fn steam_dir() -> Option<PathBuf> {
     }
 }
 
-/// Dossier d'un jeu Steam, en parcourant toutes les bibliothèques.
-pub fn find_game(app_id: u32) -> Option<PathBuf> {
-    find_game_in(&steam_dir()?, app_id)
+/// Bibliothèques Steam de ce PC. Vide si Steam n'est pas installé.
+pub fn libraries() -> Vec<PathBuf> {
+    steam_dir().map(|dir| libraries_of(&dir)).unwrap_or_default()
 }
 
-fn find_game_in(steam: &Path, app_id: u32) -> Option<PathBuf> {
-    let mut libraries = vec![steam.to_path_buf()];
+fn libraries_of(steam: &Path) -> Vec<PathBuf> {
+    let mut all = vec![steam.to_path_buf()];
     if let Ok(text) = std::fs::read_to_string(steam.join("steamapps").join("libraryfolders.vdf")) {
-        libraries.extend(vdf_values(&text, "path").into_iter().map(PathBuf::from));
+        all.extend(vdf_values(&text, "path").into_iter().map(PathBuf::from));
     }
-    libraries.into_iter().find_map(|lib| {
+    all
+}
+
+/// Dossier d'un jeu, s'il est installé dans une de ces bibliothèques.
+pub fn find_game(libraries: &[PathBuf], app_id: u32) -> Option<PathBuf> {
+    libraries.iter().find_map(|lib| {
         let apps = lib.join("steamapps");
         let manifest = std::fs::read_to_string(apps.join(format!("appmanifest_{app_id}.acf"))).ok()?;
         let dir = apps.join("common").join(vdf_values(&manifest, "installdir").first()?);
@@ -93,7 +98,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(lib.join("steamapps/appmanifest_3164500.acf"), "\t\"installdir\"\t\t\"Schedule I\"\n").unwrap();
-        assert_eq!(find_game_in(&steam, 3164500), Some(lib.join("steamapps/common/Schedule I")));
-        assert_eq!(find_game_in(&steam, 1), None);
+        assert_eq!(find_game(&libraries_of(&steam), 3164500), Some(lib.join("steamapps/common/Schedule I")));
+        assert_eq!(find_game(&libraries_of(&steam), 1), None);
     }
 }

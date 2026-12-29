@@ -104,6 +104,10 @@ impl RawPackage {
 
 /// Chargeur que ce paquet installe. BepInEx a un paquet par jeu, et les mods en citent parfois un autre.
 pub fn loader_of(key: &str) -> Option<Loader> {
+    // Deux jeux ont un BepInEx nommé autrement.
+    if ["xiaoye97-BepInEx", "bbepis-BepInEx_Rogue_Tower"].contains(&key) {
+        return Some(Loader::BepInEx);
+    }
     let name = key.rsplit_once('-').map_or(key, |(_, name)| name);
     match name {
         "MelonLoader" => Some(Loader::MelonLoader),
@@ -127,8 +131,13 @@ impl Package {
         let has = |c: &str| self.categories.iter().any(|x| x.eq_ignore_ascii_case(c));
         match backend {
             Backend::Il2cpp => has("Mono") && !has("IL2CPP"),
-            Backend::Mono => has("IL2CPP") && !has("Mono"),
+            Backend::Mono => (has("IL2CPP") && !has("Mono")) || self.needs_il2cpp(),
         }
+    }
+    /// Le seul BepInEx demandé par le paquet est celui des jeux IL2CPP.
+    fn needs_il2cpp(&self) -> bool {
+        let mut packs = self.latest.dependencies.iter().map(|d| dep_key(d)).filter(|k| loader_of(k) == Some(Loader::BepInEx)).peekable();
+        packs.peek().is_some() && packs.all(|k| k == "BepInEx-BepInExPack_IL2CPP")
     }
     /// Chargeur demandé par le paquet, s'il ne fonctionne pas avec celui de l'environnement.
     pub fn other_loader(&self, loader: Loader) -> Option<Loader> {
@@ -464,6 +473,8 @@ mod tests {
         assert_eq!(melon.other_loader(Loader::BepInEx), Some(Loader::MelonLoader));
         assert_eq!((both.other_loader(Loader::BepInEx), both.other_loader(Loader::MelonLoader)), (None, None));
         assert_eq!(loader_of("BepInEx-BepInEx_ConfigurationManager"), None);
+        let il2cpp = package("D", &[], &["BepInEx-BepInExPack_IL2CPP-6.0.755"]);
+        assert!(il2cpp.other_backend(Backend::Mono) && !il2cpp.other_backend(Backend::Il2cpp) && !bep.other_backend(Backend::Mono));
         // Seuls les chargeurs gardent la liste de leurs versions.
         assert!(bep.versions.is_empty());
         assert_eq!(package("BepInExPack_Valheim", &[], &[]).versions, ["1.0.0", "0.9.0"]);
