@@ -1,4 +1,4 @@
-import { ChevronDown, FilePlus2, FlaskConical, KeyRound, Pickaxe, RefreshCw, Save, ShieldAlert, Split, type LucideIcon } from 'lucide-react'
+import { ChevronDown, FilePlus2, FlaskConical, KeyRound, RefreshCw, Save, ShieldAlert, Split, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { GAMES } from '../games'
 import { Link, REPO, Title, wrap } from '../kit'
@@ -22,9 +22,6 @@ export function Questions() {
         </Question>
         <Question Icon={FilePlus2} q="Quels fichiers puis-je ajouter à la main ?">
           Des fichiers .zip et .dll pour les jeux Steam, .jar et .zip pour Minecraft. Dépose-les dans la fenêtre : utile pour un mod trouvé sur Nexus Mods ou CurseForge.
-        </Question>
-        <Question Icon={Pickaxe} q="Et pour Minecraft ?">
-          Tu choisis Fabric, NeoForge, Forge ou Quilt, et le catalogue de Modrinth ne montre que ce qui marche avec ta version : mods, packs de ressources et shaders. Le jeu se lance par le launcher officiel, avec ton compte.
         </Question>
         <Question Icon={RefreshCw} q="Comment l'application se met-elle à jour ?">
           Elle cherche une nouvelle version au démarrage, puis toutes les cinq minutes. Quand il y en a une, un clic suffit : l'application se ferme, s'installe et se rouvre.
