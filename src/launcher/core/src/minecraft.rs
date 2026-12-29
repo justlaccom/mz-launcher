@@ -40,6 +40,15 @@ pub async fn java_major(net: &Net, version: &str) -> Result<u32> {
     Ok(meta["javaVersion"]["majorVersion"].as_u64().unwrap_or(8) as u32)
 }
 
+/// L'icône officielle du jeu (le bloc d'herbe), sur les serveurs de Mojang.
+pub async fn icon_url(net: &Net) -> Result<String> {
+    let latest = releases(net).await?.into_iter().next().context("Aucune version de Minecraft")?;
+    let meta: Value = net.json(&latest.url).await?;
+    let index: Value = net.json(meta["assetIndex"]["url"].as_str().context("Ressources de Minecraft introuvables")?).await?;
+    let hash = index["objects"]["icons/icon_256x256.png"]["hash"].as_str().filter(|h| h.len() == 40).context("Icône de Minecraft introuvable")?;
+    Ok(format!("https://resources.download.minecraft.net/{}/{hash}", &hash[..2]))
+}
+
 pub fn default_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join(".minecraft"))
 }
@@ -111,14 +120,6 @@ fn official() -> Option<Official> {
     }
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
     local.join("Packages").join(STORE_FAMILY).is_dir().then_some(Official::Store)
-}
-
-/// Le programme du launcher officiel, quand il est installé hors du Microsoft Store.
-pub fn launcher_exe() -> Option<PathBuf> {
-    match official()? {
-        Official::Exe(exe) => Some(exe),
-        Official::Store => None,
-    }
 }
 
 pub fn launcher_found() -> bool {

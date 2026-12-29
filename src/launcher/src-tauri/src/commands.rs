@@ -132,7 +132,7 @@ pub async fn create_shortcut(app: AppHandle, l: App<'_>, id: String) -> Res<Stri
         None => app.path().desktop_dir().map_err(|e| format!("Bureau introuvable : {e}"))?,
     };
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let path = l.shortcut(&id, &desktop, &exe).map_err(text)?;
+    let path = l.shortcut(&id, &desktop, &exe).await.map_err(text)?;
     Ok(path.file_stem().unwrap_or_default().to_string_lossy().into_owned())
 }
 

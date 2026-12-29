@@ -2,6 +2,10 @@
 
 La section de chaque version est publiée sur GitHub et affichée dans la fenêtre de mise à jour de l'application.
 
+## 0.5.1
+
+- Le raccourci sur le Bureau porte le logo du jeu, Minecraft compris. Pour corriger un raccourci déjà créé, clique de nouveau sur « Créer un raccourci sur le Bureau ».
+
 ## 0.5.0
 
 - Pourquoi ça plante : après une partie qui tourne mal, l'application lit le journal du chargeur, montre les mods en cause et permet de les désactiver.

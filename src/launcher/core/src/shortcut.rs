@@ -3,10 +3,25 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
+use image::codecs::ico::{IcoEncoder, IcoFrame};
+use image::imageops::{resize, FilterType};
+use image::ExtendedColorType;
 
 /// L'argument que le raccourci passe à l'application, avant l'identifiant de l'environnement.
 pub const PLAY_ARG: &str = "--jouer";
+
+/// Convertit un logo (PNG ou WebP) en icône Windows, aux tailles que l'Explorateur affiche.
+pub fn to_ico(logo: &[u8]) -> Result<Vec<u8>> {
+    let logo = image::load_from_memory(logo).context("Logo illisible")?.into_rgba8();
+    let frames = [16, 24, 32, 48, 64, 128, 256]
+        .into_iter()
+        .map(|size| IcoFrame::as_png(resize(&logo, size, size, FilterType::Lanczos3).as_raw(), size, size, ExtendedColorType::Rgba8))
+        .collect::<image::ImageResult<Vec<_>>>()?;
+    let mut out = vec![];
+    IcoEncoder::new(&mut out).encode_images(&frames)?;
+    Ok(out)
+}
 
 /// Nom de fichier permis par Windows, à partir du nom de l'environnement.
 fn file_stem(name: &str) -> String {
@@ -54,7 +69,6 @@ fn windows_path(path: &Path) -> PathBuf {
 
 #[cfg(windows)]
 fn write(path: &Path, target: &Path, args: &str, icon: &Path) -> Result<()> {
-    use anyhow::Context;
     use windows::core::{Interface, HSTRING};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
@@ -97,6 +111,15 @@ fn write(path: &Path, target: &Path, args: &str, icon: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logo_converti_en_icone() {
+        let mut png = std::io::Cursor::new(vec![]);
+        image::RgbaImage::from_pixel(192, 192, image::Rgba([1, 2, 3, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let ico = to_ico(png.get_ref()).unwrap();
+        assert_eq!(&ico[..6], [0, 0, 1, 0, 7, 0], "sept tailles");
+        assert!(to_ico(b"<html>").is_err());
+    }
 
     #[test]
     fn les_raccourcis_des_autres_sont_gardes() {

@@ -8,7 +8,7 @@ use anyhow::{bail, Context, Result};
 use futures_util::{stream, StreamExt};
 use tokio::sync::Mutex;
 
-use crate::files::{remove_tree, safe_name, safe_rel, with_disabled};
+use crate::files::{remove_tree, safe_name, safe_rel, with_disabled, write_atomic};
 use crate::model::*;
 use crate::net::{Checksum, Net};
 use crate::share::Share;
@@ -428,13 +428,27 @@ impl Launcher {
     }
 
     /// Crée un raccourci qui lance cet environnement, avec le logo du jeu. `app` : l'exécutable de Mz Launcher.
-    pub fn shortcut(&self, id: &str, desktop: &Path, app: &Path) -> Result<PathBuf> {
+    pub async fn shortcut(&self, id: &str, desktop: &Path, app: &Path) -> Result<PathBuf> {
         let inst = self.store.load(id)?;
-        let icon = match unity::game(inst.game) {
-            Some(def) => self.game_dir(inst.game).map(|d| d.join(def.exe)),
-            None => minecraft::launcher_exe(),
-        };
+        // Logo indisponible (hors ligne) : l'icône du programme du jeu, sinon celle de Mz Launcher.
+        let icon = self.game_icon(inst.game).await.ok().or_else(|| {
+            let def = unity::game(inst.game)?;
+            Some(self.game_dir(inst.game)?.join(def.exe))
+        });
         shortcut::create(desktop, &inst.name, &inst.id, app, icon.as_deref())
+    }
+
+    /// Le logo montré dans l'application, au format d'icône Windows. Gardé dans les données pour les raccourcis.
+    async fn game_icon(&self, game: Game) -> Result<PathBuf> {
+        let path = self.store.root().join("icons").join(format!("{}.ico", game.id()));
+        if !path.is_file() {
+            let url = match unity::game(game) {
+                Some(def) => format!("https://gcdn.thunderstore.io/assets/{0}/{0}-icon-192x192.webp", def.community),
+                None => minecraft::icon_url(&self.net).await?,
+            };
+            write_atomic(&path, &shortcut::to_ico(&self.net.bytes(&url).await?)?)?;
+        }
+        Ok(path)
     }
 
     pub async fn delete(&self, id: &str) -> Result<()> {
