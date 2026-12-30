@@ -11,6 +11,10 @@ export type InstalledMod = {
   key: string
   /** Fichier choisi sur GameBanana. */
   file?: number
+  /** Installé malgré cette incompatibilité annoncée. */
+  warning?: string
+  /** Version choisie à la main : les mises à jour la laissent. */
+  pinned?: boolean
   source: 'thunderstore' | 'gamebanana' | 'modrinth' | 'local'
   kind: Kind
   name: string
@@ -59,11 +63,12 @@ export type SearchItem = {
   downloads: number
   updated: string
   url: string
-  other_backend: boolean
+  /** Pourquoi ce mod risque de ne pas fonctionner ici. */
+  warning: string | null
 }
 
-/** Un fichier d'un mod GameBanana, qui peut en proposer plusieurs. */
-export type ModFile = { id: number; name: string; description: string; size: number; date: string }
+/** Une version d'un mod proposée au choix. */
+export type ModVersion = { id: string; name: string; details: string; date: string; size: number; warning: string | null; old: boolean }
 
 export type Installed = { names: string[]; missing: string[]; notes: string[] }
 
@@ -96,11 +101,11 @@ export const api = {
   open: (id: string) => invoke<Instance>('open_instance', { id }),
   rename: (id: string, name: string) => invoke<Instance>('rename_instance', { id, name }),
   remove: (id: string) => invoke<void>('delete_instance', { id }),
-  search: (id: string, query: string, kind: Kind, sort: Sort, offset: number, gamebanana: boolean) =>
-    invoke<{ total: number; next: number; items: SearchItem[] }>('search_mods', { id, query, kind, sort, offset, gamebanana }),
-  install: (id: string, key: string, kind: Kind, task: string, file?: number) =>
-    invoke<Installed>('install_mod', { id, key, kind, task, file }),
-  gamebananaFiles: (id: string, key: string) => invoke<ModFile[]>('gamebanana_files', { id, key }),
+  search: (id: string, query: string, kind: Kind, sort: Sort, offset: number, gamebanana: boolean, compatible: boolean) =>
+    invoke<{ total: number; next: number; items: SearchItem[] }>('search_mods', { id, query, kind, sort, offset, gamebanana, compatible }),
+  install: (id: string, key: string, kind: Kind, task: string, version?: string) =>
+    invoke<Installed>('install_mod', { id, key, kind, task, version }),
+  versions: (id: string, key: string, kind: Kind) => invoke<ModVersion[]>('mod_versions', { id, key, kind }),
   minecraftSettings: (id: string) => invoke<MinecraftSettings & { max_memory: number }>('minecraft_settings', { id }),
   setMinecraftSettings: (id: string, settings: MinecraftSettings) => invoke<void>('set_minecraft_settings', { id, settings }),
   importFiles: (id: string, paths: string[]) => invoke<Installed>('import_files', { id, paths }),

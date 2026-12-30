@@ -28,7 +28,7 @@ pub struct Package {
     pub categories: Vec<String>,
     pub downloads: u64,
     pub latest: Version,
-    /// Tous les numéros de version, du plus récent au plus ancien. Gardés pour les chargeurs seulement.
+    /// Tous les numéros de version, du plus récent au plus ancien.
     pub versions: Vec<String>,
 }
 
@@ -76,10 +76,7 @@ struct RawVersion {
 impl RawPackage {
     fn compact(self) -> Option<Package> {
         let downloads = self.versions.iter().map(|v| v.downloads).sum();
-        let versions = match loader_of(&self.full_name) {
-            Some(_) => self.versions.iter().map(|v| v.version_number.clone()).collect(),
-            None => vec![],
-        };
+        let versions = self.versions.iter().map(|v| v.version_number.clone()).collect();
         let last = self.versions.into_iter().next()?;
         Some(Package {
             latest: Version {
@@ -145,12 +142,19 @@ impl Package {
         let first = wanted.next()?;
         (first != loader && wanted.all(|l| l != loader)).then_some(first)
     }
-    fn installable(&self, loader: Loader) -> bool {
-        !self.is_deprecated
-            && !self.has_nsfw_content
-            && !HIDDEN.contains(&self.full_name.as_str())
-            && loader_of(&self.full_name).is_none()
-            && self.other_loader(loader).is_none()
+    fn installable(&self) -> bool {
+        !self.is_deprecated && !self.has_nsfw_content && !HIDDEN.contains(&self.full_name.as_str()) && loader_of(&self.full_name).is_none()
+    }
+    /// Pourquoi il risque de ne pas fonctionner dans un environnement avec ce chargeur et ce moteur.
+    pub fn warning(&self, loader: Loader, backend: Backend) -> Option<String> {
+        if let Some(other) = self.other_loader(loader) {
+            return Some(format!("Demande {}, alors que cet environnement utilise {}", other.name(), loader.name()));
+        }
+        let wanted = match backend {
+            Backend::Il2cpp => "Mono",
+            Backend::Mono => "IL2CPP",
+        };
+        self.other_backend(backend).then(|| format!("Prévu pour la version {wanted} du jeu"))
     }
 }
 
@@ -163,7 +167,8 @@ pub async fn catalog(net: &Net, cache_dir: &Path, community: &str) -> Result<Cat
         .and_then(|m| m.modified())
         .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < MAX_AGE));
     if fresh {
-        if let Ok(list) = read_cache(&path) {
+        // Un cache écrit avant la 0.5.4 ne gardait pas les numéros de version : on le refait.
+        if let Some(list) = read_cache(&path).ok().filter(|list| list.iter().all(|p| !p.versions.is_empty())) {
             return Ok(Arc::new(list));
         }
     }
@@ -219,13 +224,33 @@ pub fn dep_key(dep: &str) -> &str {
     dep.rsplit_once('-').map_or(dep, |(key, _)| key)
 }
 
-pub fn search(catalog: &[Package], query: &str, sort: Sort, offset: usize, limit: usize, loader: Loader, backend: Backend) -> SearchPage {
+/// Les dépendances d'une version qui n'est pas la dernière : le catalogue n'en garde que les numéros.
+pub async fn dependencies(net: &Net, package: &Package, version: &str) -> Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct Details {
+        #[serde(default)]
+        dependencies: Vec<String>,
+    }
+    let url = format!("https://thunderstore.io/api/experimental/package/{}/{}/{version}/", package.owner, package.name);
+    Ok(net.json::<Details>(&url).await?.dependencies)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn search(
+    catalog: &[Package],
+    query: &str,
+    sort: Sort,
+    offset: usize,
+    limit: usize,
+    loader: Loader,
+    backend: Backend,
+    compatible: bool,
+) -> SearchPage {
     let words: Vec<String> = query.to_lowercase().split([' ', '_', '-']).filter(|w| !w.is_empty()).map(str::to_owned).collect();
     let mut hits: Vec<(&Package, bool)> = catalog
         .iter()
-        .filter(|p| p.installable(loader))
-        // En parcourant, seuls les mods utilisables ici ; une recherche par nom montre tout, avec un avertissement.
-        .filter(|p| !words.is_empty() || !p.other_backend(backend))
+        .filter(|p| p.installable())
+        .filter(|p| !compatible || p.warning(loader, backend).is_none())
         .filter_map(|p| {
             let title = p.title().to_lowercase();
             let compact = title.replace(' ', "");
@@ -252,7 +277,7 @@ pub fn search(catalog: &[Package], query: &str, sort: Sort, offset: usize, limit
             downloads: p.downloads,
             updated: p.date_updated.clone(),
             url: p.package_url.clone(),
-            other_backend: p.other_backend(backend),
+            warning: p.warning(loader, backend),
         })
         .collect();
     SearchPage { next: offset + limit, total: hits.len() as u64, items }
@@ -470,12 +495,12 @@ mod tests {
     #[test]
     fn recherche() {
         let list = [package("S1API_Forked", &["Mono", "IL2CPP"], &[]), package("Vieux_Mod", &["Mono"], &[]), package("MelonLoader", &[], &[])];
-        let keys = |q: &str| -> Vec<String> {
-            search(&list, q, Sort::Relevance, 0, 10, Loader::MelonLoader, Backend::Il2cpp).items.into_iter().map(|i| i.key).collect()
-        };
-        assert_eq!(keys("s1api_forked"), ["A-S1API_Forked"]);
-        assert_eq!(keys("vieux"), ["A-Vieux_Mod"]);
-        assert_eq!(keys(""), ["A-S1API_Forked"]);
+        let found = |q: &str, compatible: bool| search(&list, q, Sort::Relevance, 0, 10, Loader::MelonLoader, Backend::Il2cpp, compatible).items;
+        let keys = |q: &str, compatible: bool| -> Vec<String> { found(q, compatible).into_iter().map(|i| i.key).collect() };
+        assert_eq!(keys("s1api_forked", false), ["A-S1API_Forked"]);
+        assert_eq!(keys("", false), ["A-S1API_Forked", "A-Vieux_Mod"]);
+        assert_eq!(keys("", true), ["A-S1API_Forked"]);
+        assert_eq!(found("vieux", false)[0].warning.as_deref(), Some("Prévu pour la version Mono du jeu"));
         assert_eq!(list[0].downloads, 3);
     }
 
@@ -491,8 +516,8 @@ mod tests {
         assert_eq!(loader_of("BepInEx-BepInEx_ConfigurationManager"), None);
         let il2cpp = package("D", &[], &["BepInEx-BepInExPack_IL2CPP-6.0.755"]);
         assert!(il2cpp.other_backend(Backend::Mono) && !il2cpp.other_backend(Backend::Il2cpp) && !bep.other_backend(Backend::Mono));
-        // Seuls les chargeurs gardent la liste de leurs versions.
-        assert!(bep.versions.is_empty());
+        assert_eq!(melon.warning(Loader::BepInEx, Backend::Il2cpp).unwrap(), "Demande MelonLoader, alors que cet environnement utilise BepInEx");
+        assert_eq!(bep.versions, ["1.0.0", "0.9.0"]);
         assert_eq!(package("BepInExPack_Valheim", &[], &[]).versions, ["1.0.0", "0.9.0"]);
     }
 

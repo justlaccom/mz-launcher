@@ -159,7 +159,7 @@ impl Launcher {
         let mut inst = self.create_bare(new, on).await?;
         if inst.loader == Loader::Fabric {
             // Un échec ici (pas de Fabric API pour cette version, coupure) laisse un environnement utilisable, sans elle.
-            let _ = self.install_modrinth(&mut inst, modrinth::FABRIC_API, Kind::Mod, on).await;
+            let _ = self.install_modrinth(&mut inst, modrinth::FABRIC_API, Kind::Mod, None, on).await;
         }
         Ok(inst)
     }
@@ -248,9 +248,12 @@ impl Launcher {
                 self.place_gamebanana(inst, &profile, file, (m.key.clone(), m.name.clone()), m.auto, &overall).await?;
             } else if let Some(catalog) = &catalog {
                 let backend = inst.backend.unwrap_or(Backend::Il2cpp);
-                let usable = |p: &&thunderstore::Package| !p.other_backend(backend) && p.other_loader(inst.loader).is_none();
+                let usable = |p: &&thunderstore::Package| m.forced || (!p.other_backend(backend) && p.other_loader(inst.loader).is_none());
                 match thunderstore::find(catalog, &m.key).filter(usable) {
-                    Some(package) => self.place_thunderstore(inst, package, &m.version, m.auto, &overall).await?,
+                    Some(package) => {
+                        let deps = package.latest.dependencies.clone();
+                        self.place_thunderstore(inst, package, &m.version, &deps, m.auto, &overall).await?
+                    }
                     None => {
                         missing.push(m.name.clone());
                         continue;
@@ -258,10 +261,14 @@ impl Launcher {
                 };
             } else {
                 let project = projects.iter().find(|p| p.id == m.key);
-                let version = match project {
+                let mut version = match project {
                     Some(p) => modrinth::pick(&self.net, inst, &p.id, p.kind(), Some(&m.version)).await?,
                     None => None,
                 };
+                // Version imposée par celui qui partage : la retrouver même si elle n'est pas prévue pour ce jeu.
+                if let Some(p) = project.filter(|_| m.forced && version.as_ref().is_none_or(|v| v.version_number != m.version)) {
+                    version = modrinth::all_versions(&self.net, &p.id).await?.into_iter().find(|v| v.version_number == m.version).or(version);
+                }
                 let (Some(project), Some(version)) = (project, version) else {
                     missing.push(m.name.clone());
                     continue;
@@ -270,6 +277,9 @@ impl Launcher {
                     changed.push(m.name.clone());
                 }
                 self.place_modrinth(inst, project, &version, m.auto, &overall).await?;
+            }
+            if m.pinned {
+                self.pin(inst, &m.key)?;
             }
             if !m.enabled {
                 let loader = inst.loader;
@@ -524,15 +534,16 @@ impl Launcher {
 
     // ---- Mods ----
 
-    pub async fn search(&self, id: &str, query: &str, kind: Kind, sort: Sort, offset: usize) -> Result<SearchPage> {
+    /// Sans `compatible`, les mods qui risquent de ne pas fonctionner sont listés aussi, avec la raison.
+    pub async fn search(&self, id: &str, query: &str, kind: Kind, sort: Sort, offset: usize, compatible: bool) -> Result<SearchPage> {
         let inst = self.store.load(id)?;
         match unity::game(inst.game) {
             Some(game) => {
                 let catalog = self.catalog(game.community).await?;
                 let backend = inst.backend.unwrap_or(Backend::Il2cpp);
-                Ok(thunderstore::search(&catalog, query, sort, offset, PAGE, inst.loader, backend))
+                Ok(thunderstore::search(&catalog, query, sort, offset, PAGE, inst.loader, backend, compatible))
             }
-            None => modrinth::search(&self.net, &inst, kind, query, sort, offset, PAGE).await,
+            None => modrinth::search(&self.net, &inst, kind, query, sort, offset, PAGE, compatible).await,
         }
     }
 
@@ -541,35 +552,69 @@ impl Launcher {
         gamebanana::search(&self.net, game, query, sort, offset, PAGE).await
     }
 
-    /// Les fichiers d'un mod GameBanana, qui peut en proposer plusieurs.
-    pub async fn gamebanana_files(&self, id: &str, key: &str) -> Result<Vec<gamebanana::Choice>> {
-        let game = gamebanana_game(self.store.load(id)?.game)?;
-        let mod_id = gamebanana::parse_key(key).context("Mod GameBanana inconnu")?;
-        let profile = gamebanana::profile(&self.net, game, mod_id).await?;
-        Ok(profile.files().into_iter().map(gamebanana::File::choice).collect())
+    /// Les versions d'un mod parmi lesquelles choisir, celles qui conviennent d'abord.
+    pub async fn mod_versions(&self, id: &str, key: &str, kind: Kind) -> Result<Vec<ModVersion>> {
+        let inst = self.store.load(id)?;
+        if inst.game == Game::MINECRAFT {
+            let mut list: Vec<ModVersion> = modrinth::all_versions(&self.net, key)
+                .await?
+                .into_iter()
+                .map(|v| ModVersion {
+                    warning: v.warning(&inst, kind),
+                    details: v.details(kind),
+                    size: v.file().map_or(0, |f| f.size),
+                    date: v.date_published,
+                    name: v.version_number,
+                    id: v.id,
+                    old: false,
+                })
+                .collect();
+            // Le tri est stable : les dates restent dans l'ordre.
+            list.sort_by_key(|v| v.warning.is_some());
+            return Ok(list);
+        }
+        if let Some(mod_id) = gamebanana::parse_key(key) {
+            return Ok(gamebanana::profile(&self.net, gamebanana_game(inst.game)?, mod_id).await?.choices());
+        }
+        let catalog = self.catalog(steam_game(inst.game)?.community).await?;
+        let package = thunderstore::find(&catalog, key).context("Thunderstore ne propose plus ce mod")?;
+        let warning = package.warning(inst.loader, inst.backend.unwrap_or(Backend::Il2cpp));
+        let versions = package.versions.iter().enumerate().map(|(i, v)| ModVersion {
+            id: v.clone(),
+            name: v.clone(),
+            details: if i == 0 { "Dernière version".into() } else { String::new() },
+            date: if i == 0 { package.date_updated.clone() } else { String::new() },
+            size: 0,
+            warning: warning.clone(),
+            old: false,
+        });
+        Ok(versions.collect())
     }
 
     /// Installe ou met à jour un mod et ses dépendances.
     pub async fn install(&self, id: &str, key: &str, kind: Kind, on: OnProgress<'_>) -> Result<Installed> {
-        self.install_file(id, key, None, kind, on).await
+        self.install_version(id, key, None, kind, on).await
     }
 
-    /// Comme `install`, avec le fichier choisi pour un mod GameBanana.
-    pub async fn install_file(&self, id: &str, key: &str, file: Option<u64>, kind: Kind, on: OnProgress<'_>) -> Result<Installed> {
+    /// Comme `install`, avec la version choisie par le joueur, même si elle n'est pas prévue pour l'environnement.
+    pub async fn install_version(&self, id: &str, key: &str, version: Option<&str>, kind: Kind, on: OnProgress<'_>) -> Result<Installed> {
         let _guard = self.writing.lock().await;
         self.ensure_stopped(id)?;
         let mut inst = self.store.load(id)?;
         step(on, "Recherche des dépendances");
         if inst.game == Game::MINECRAFT {
-            let mut done = Installed { names: self.install_modrinth(&mut inst, key, kind, on).await?, missing: vec![], notes: vec![] };
+            let mut done = self.install_modrinth(&mut inst, key, kind, version, on).await?;
             if kind == Kind::Shader {
                 self.ensure_shader_loader(&mut inst, &mut done, on).await?;
             }
             return Ok(done);
         }
         match gamebanana::parse_key(key) {
-            Some(mod_id) => self.install_gamebanana(&mut inst, mod_id, key, file, on).await,
-            None => self.install_thunderstore(&mut inst, key, on).await,
+            Some(mod_id) => {
+                let file = version.map(str::parse::<u64>).transpose().context("Fichier GameBanana inconnu")?;
+                self.install_gamebanana(&mut inst, mod_id, key, file, on).await
+            }
+            None => self.install_thunderstore(&mut inst, key, version, on).await,
         }
     }
 
@@ -588,9 +633,9 @@ impl Launcher {
             return Ok(());
         }
         let (project, name) = if inst.loader == Loader::Forge { (OCULUS, "Oculus") } else { (IRIS, "Iris") };
-        match self.install_modrinth(inst, project, Kind::Mod, on).await {
-            Ok(names) => {
-                done.names.extend(names);
+        match self.install_modrinth(inst, project, Kind::Mod, None, on).await {
+            Ok(installed) => {
+                done.names.extend(installed.names);
                 if let Some(m) = inst.mods.iter_mut().find(|m| m.key == project) {
                     m.auto = true;
                 }
@@ -608,12 +653,15 @@ impl Launcher {
         let identity = profile.identity(asked, file);
         let key = identity.0.clone();
         let (name, deps) = self.place_gamebanana(inst, &profile, file, identity, false, on).await?;
+        if file.is_old() {
+            self.pin(inst, &key)?;
+        }
         let mut done = Installed { names: vec![name], missing: vec![], notes: vec![] };
         for dep in deps.iter().filter(|d| thunderstore::loader_of(d).is_none()) {
             if inst.mods.iter().any(|m| &m.key == dep) {
                 continue;
             }
-            match self.install_thunderstore(inst, dep, on).await {
+            match self.install_thunderstore(inst, dep, None, on).await {
                 Ok(installed) => {
                     done.names.extend(installed.names);
                     if let Some(m) = inst.mods.iter_mut().find(|m| &m.key == dep) {
@@ -683,6 +731,8 @@ impl Launcher {
             auto,
             deps: deps.clone(),
             file: Some(file.id),
+            warning: None,
+            pinned: false,
         };
         self.register(inst, entry)?;
         Ok((name, deps))
@@ -699,18 +749,24 @@ impl Launcher {
         Ok((zip, true))
     }
 
-    async fn install_thunderstore(&self, inst: &mut Instance, key: &str, on: OnProgress<'_>) -> Result<Installed> {
+    /// Avec `chosen`, le joueur impose une version : une incompatibilité ne l'arrête pas.
+    async fn install_thunderstore(&self, inst: &mut Instance, key: &str, chosen: Option<&str>, on: OnProgress<'_>) -> Result<Installed> {
         let game = steam_game(inst.game)?;
         let catalog = self.catalog(game.community).await?;
         let backend = inst.backend.unwrap_or(Backend::Il2cpp);
-        let mut plan: Vec<&thunderstore::Package> = vec![];
+        // Un mod déjà installé malgré un avertissement se met à jour de la même façon.
+        let forced = chosen.is_some() || inst.mods.iter().any(|m| m.key == key && m.warning.is_some());
+        let other_backend = thunderstore::find(&catalog, key).is_some_and(|p| p.other_backend(backend));
+        let mut plan: Vec<(&thunderstore::Package, Vec<String>)> = vec![];
         // Un pack de mods est composé avec des versions précises : on les respecte.
         let mut pinned: HashMap<String, String> = HashMap::new();
         let mut missing = vec![];
+        let mut unavailable = vec![];
+        let mut older = false;
         let mut queue = vec![(key.to_owned(), false)];
         while let Some((next, from_pack)) = queue.pop() {
             let main = plan.is_empty();
-            if plan.iter().any(|p| p.full_name == next) || (!main && inst.mods.iter().any(|m| m.key == next)) {
+            if plan.iter().any(|(p, _)| p.full_name == next) || (!main && inst.mods.iter().any(|m| m.key == next)) {
                 continue;
             }
             let Some(package) = thunderstore::find(&catalog, &next) else {
@@ -720,17 +776,28 @@ impl Launcher {
                     missing.push(next);
                     continue;
                 }
+                if forced && !main {
+                    unavailable.push(next);
+                    continue;
+                }
                 bail!("« {next} » est nécessaire, mais Thunderstore ne le propose pas pour {}", game.name);
             };
-            if let Some(other) = package.other_loader(inst.loader) {
+            if let Some(other) = package.other_loader(inst.loader).filter(|_| !forced) {
                 bail!("« {} » demande {}, alors que cet environnement utilise {}.", package.title(), other.name(), inst.loader.name());
             }
             // Certains mods déclarent les deux variantes d'une bibliothèque ; une seule sert ici.
-            if !main && package.other_backend(backend) {
+            if !main && !other_backend && package.other_backend(backend) {
                 continue;
             }
-            plan.push(package);
-            for dep in &package.latest.dependencies {
+            let mut deps = package.latest.dependencies.clone();
+            if let Some(version) = chosen.filter(|v| main && *v != package.latest.version_number) {
+                if !package.versions.iter().any(|v| v == version) {
+                    bail!("Thunderstore ne propose plus la version {version} de {}", package.title());
+                }
+                deps = thunderstore::dependencies(&self.net, package, version).await?;
+                older = true;
+            }
+            for dep in &deps {
                 let dep_key = thunderstore::dep_key(dep);
                 if thunderstore::loader_of(dep_key).is_some() {
                     continue;
@@ -741,19 +808,34 @@ impl Launcher {
                 }
                 queue.push((dep_key.to_owned(), package.is_modpack()));
             }
+            plan.push((package, deps));
         }
 
         let mut names = vec![];
         // Dépendances d'abord : une coupure ne laisse pas un mod sans ce dont il a besoin.
         let total = plan.len() as f64;
-        for (i, package) in plan.into_iter().rev().enumerate() {
+        for (i, (package, deps)) in plan.into_iter().rev().enumerate() {
             // Un seul avancement pour l'ensemble : un pack peut compter une centaine de mods.
             let overall = |p: Progress| on(Progress { ratio: p.ratio.map(|r| (i as f64 + r) / total), ..p });
-            let version = pinned.get(&package.full_name).unwrap_or(&package.latest.version_number);
-            names.push(self.place_thunderstore(inst, package, version, package.full_name != key, &overall).await?);
+            let version = match chosen.filter(|_| package.full_name == key) {
+                Some(version) => version,
+                None => pinned.get(&package.full_name).unwrap_or(&package.latest.version_number),
+            };
+            names.push(self.place_thunderstore(inst, package, version, &deps, package.full_name != key, &overall).await?);
         }
         names.reverse();
-        Ok(Installed { names, missing, notes: vec![] })
+        if older {
+            self.pin(inst, key)?;
+        }
+        Ok(Installed { names, missing, notes: unavailable_note(&unavailable) })
+    }
+
+    /// Le joueur tient à cette version : les mises à jour ne la remplacent plus.
+    fn pin(&self, inst: &mut Instance, key: &str) -> Result<()> {
+        if let Some(m) = inst.mods.iter_mut().find(|m| m.key == key) {
+            m.pinned = true;
+        }
+        self.store.save(inst)
     }
 
     /// Télécharge et pose une version précise d'un mod, sans ses dépendances. Renvoie son nom.
@@ -762,6 +844,7 @@ impl Launcher {
         inst: &mut Instance,
         package: &thunderstore::Package,
         version: &str,
+        deps: &[String],
         auto: bool,
         on: OnProgress<'_>,
     ) -> Result<String> {
@@ -770,8 +853,10 @@ impl Launcher {
         let file = format!("{}-{version}.zip", package.full_name);
         let archive = self.store.cache().join(safe_name(&file)?);
         self.net.download(&package.download_url(version), &archive, &Checksum::None, &package.title(), on).await?;
+        // Un mod pour l'autre chargeur, installé malgré tout, garde le rangement que son chargeur attend.
+        let layout = package.other_loader(inst.loader).unwrap_or(inst.loader);
         let extracted = self.replace_files(inst, &package.full_name, || {
-            extract(&archive, &dir, inst.loader, backend, &package.full_name, package.is_modpack())
+            extract(&archive, &dir, layout, backend, &package.full_name, package.is_modpack())
         });
         let _ = fs::remove_file(&archive);
         let files = extracted.with_context(|| format!("Installation de {}", package.title()))?;
@@ -786,21 +871,41 @@ impl Launcher {
             files,
             enabled: true,
             auto,
-            deps: package.latest.dependencies.iter().map(|d| thunderstore::dep_key(d).to_owned()).collect(),
+            deps: deps.iter().map(|d| thunderstore::dep_key(d).to_owned()).collect(),
             file: None,
+            warning: package.warning(inst.loader, backend),
+            pinned: false,
         };
         self.register(inst, entry)?;
         Ok(package.title())
     }
 
-    async fn install_modrinth(&self, inst: &mut Instance, key: &str, kind: Kind, on: OnProgress<'_>) -> Result<Vec<String>> {
-        let plan = modrinth::plan(&self.net, inst, key, kind).await?;
-        let mut done = vec![];
-        for item in plan.into_iter().rev() {
-            done.push(self.place_modrinth(inst, &item.project, &item.version, item.auto, on).await?);
+    async fn install_modrinth(&self, inst: &mut Instance, key: &str, kind: Kind, chosen: Option<&str>, on: OnProgress<'_>) -> Result<Installed> {
+        let chosen = match chosen {
+            Some(id) => {
+                let version = modrinth::version(&self.net, id).await?;
+                if version.project_id != key {
+                    bail!("Cette version appartient à un autre mod");
+                }
+                Some(version)
+            }
+            None => None,
+        };
+        // Prendre une autre version que celle qui serait proposée l'épingle.
+        let pin = match &chosen {
+            Some(v) => modrinth::latest(&self.net, inst, key, kind).await?.is_some_and(|latest| latest.id != v.id),
+            None => false,
+        };
+        let plan = modrinth::plan(&self.net, inst, key, kind, chosen.as_ref()).await?;
+        let mut names = vec![];
+        for item in plan.items.into_iter().rev() {
+            names.push(self.place_modrinth(inst, &item.project, &item.version, item.auto, on).await?);
         }
-        done.reverse();
-        Ok(done)
+        names.reverse();
+        if pin {
+            self.pin(inst, key)?;
+        }
+        Ok(Installed { names, missing: vec![], notes: unavailable_note(&plan.unavailable) })
     }
 
     /// Télécharge et pose une version précise d'un projet, sans ses dépendances. Renvoie son nom.
@@ -815,6 +920,7 @@ impl Launcher {
         let game = self.store.game_dir(&inst.id);
         let file = version.file()?;
         let kind = project.kind();
+        let warning = version.warning(inst, kind);
         let rel = format!("{}/{}", kind.folder(), safe_name(&file.filename)?);
         let staged = self.store.cache().join(format!("mr-{}", version.id));
         self.net.download(&file.url, &staged, &Checksum::Sha512(file.hashes.sha512.clone()), &project.title, on).await?;
@@ -838,6 +944,8 @@ impl Launcher {
             auto,
             deps: version.required(),
             file: None,
+            warning,
+            pinned: false,
         };
         self.register(inst, entry)?;
         Ok(project.title.clone())
@@ -994,20 +1102,20 @@ impl Launcher {
             let mut updates: Vec<Update> = inst
                 .mods
                 .iter()
-                .filter(|m| m.source == Source::Thunderstore)
+                .filter(|m| m.source == Source::Thunderstore && !m.pinned)
                 .filter_map(|m| {
                     let latest = &thunderstore::find(&catalog, &m.key)?.latest.version_number;
                     (*latest != m.version).then(|| Update { key: m.key.clone(), version: latest.clone() })
                 })
                 .collect();
             if let Some(id) = game.gamebanana {
-                let checks: Vec<_> = inst.mods.iter().filter(|m| m.source == Source::GameBanana).map(|m| self.newer_file(id, m)).collect();
+                let checks: Vec<_> = inst.mods.iter().filter(|m| m.source == Source::GameBanana && !m.pinned).map(|m| self.newer_file(id, m)).collect();
                 updates.extend(stream::iter(checks).buffered(4).filter_map(|r| async { r.ok().flatten() }).collect::<Vec<_>>().await);
             }
             return Ok(updates);
         }
         let mut checks = vec![];
-        for m in inst.mods.iter().filter(|m| m.source == Source::Modrinth) {
+        for m in inst.mods.iter().filter(|m| m.source == Source::Modrinth && !m.pinned) {
             checks.push(self.newer(&inst, m));
         }
         let results: Vec<Result<Option<Update>>> = stream::iter(checks).buffered(6).collect().await;
@@ -1166,6 +1274,13 @@ fn clean_name(name: &str) -> Result<String> {
     }
 }
 
+fn unavailable_note(names: &[String]) -> Vec<String> {
+    if names.is_empty() {
+        return vec![];
+    }
+    vec![format!("Introuvable pour cette version, donc non installé : {}. Le mod risque de ne pas démarrer.", names.join(", "))]
+}
+
 fn local_mod(file: &str, kind: Kind, files: Vec<String>, enabled: bool) -> InstalledMod {
     let stem = Path::new(file).file_stem().and_then(|s| s.to_str()).unwrap_or(file);
     InstalledMod {
@@ -1181,6 +1296,8 @@ fn local_mod(file: &str, kind: Kind, files: Vec<String>, enabled: bool) -> Insta
         auto: false,
         deps: vec![],
         file: None,
+        warning: None,
+        pinned: false,
     }
 }
 

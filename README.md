@@ -19,6 +19,8 @@ Des environnements de mods séparés pour **99 jeux**, créés en quelques clics
 | Lancement | Direct, Steam ouvert | Par le launcher officiel, avec un profil dédié |
 | Sauvegardes | Communes à tous les environnements | Propres à chaque environnement |
 
+Le catalogue montre aussi les mods qui n'ont pas de version pour l'environnement, avec la raison, et chacun peut choisir la version à installer : une version choisie à la main reste en place lors des mises à jour.
+
 Les dépendances sont installées automatiquement, et retirées quand plus aucun mod n'en a besoin. Un mod peut être désactivé sans être supprimé. Avec Minecraft, Iris (Oculus avec Forge) s'installe avec le premier shader, et la mémoire, la taille de la fenêtre et Java se règlent par environnement.
 
 Pour essayer sans casser ce qui marche :

@@ -1,16 +1,10 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { Check, ExternalLink, FilePlus2 } from 'lucide-react'
+import { Check, ChevronDown, ExternalLink, FilePlus2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, GAMES, KINDS, plural, type Instance, type Kind, type ModFile, type Progress, type SearchItem, type Sort } from '../api'
+import { api, GAMES, KINDS, plural, type Instance, type Kind, type Progress, type SearchItem, type Sort } from '../api'
 import { showMenu } from '../menu'
-import { Button, Dialog, field, IconButton, ModIcon, Notice, SearchField, Segmented, Table, td, th } from './kit'
-
-const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 })
-const day = (iso: string) => {
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('fr-FR')
-}
-const weight = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} Ko` : `${compact.format(bytes / 1e6)} Mo`)
+import { Button, field, IconButton, ModIcon, Notice, SearchField, Segmented, Table, td, th } from './kit'
+import { compact, day, VersionDialog } from './Versions'
 
 type Source = 'thunderstore' | 'gamebanana' | 'nexus' | 'modrinth' | 'curseforge'
 
@@ -34,7 +28,7 @@ type Props = {
   locked: boolean
   notify: (text: string, error?: boolean) => void
   onImport: () => void
-  onInstall: (item: Item, kind: Kind, file?: number) => void
+  onInstall: (item: Item, kind: Kind, version?: string) => void
 }
 
 export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall }: Props) {
@@ -49,7 +43,8 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
   const [error, setError] = useState('')
   const [more, setMore] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [files, setFiles] = useState<{ item: Item; files: ModFile[] } | null>(null)
+  const [choosing, setChoosing] = useState<SearchItem | null>(null)
+  const [compatible, setCompatible] = useState(false)
   const external = source === 'nexus' || source === 'curseforge'
   const gamebanana = source === 'gamebanana'
 
@@ -60,7 +55,7 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
     setMore(false)
     const timer = setTimeout(async () => {
       try {
-        const page = await api.search(instance.id, query, kind, sort, 0, gamebanana)
+        const page = await api.search(instance.id, query, kind, sort, 0, gamebanana, compatible)
         if (!current) return
         setItems(page.items)
         setTotal(page.total)
@@ -74,12 +69,12 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
       current = false
       clearTimeout(timer)
     }
-  }, [instance.id, query, kind, sort, attempt, external, gamebanana])
+  }, [instance.id, query, kind, sort, attempt, external, gamebanana, compatible])
 
   async function loadMore() {
     setMore(true)
     try {
-      const page = await api.search(instance.id, query, kind, sort, next, gamebanana)
+      const page = await api.search(instance.id, query, kind, sort, next, gamebanana, compatible)
       setItems((old) => [...old, ...page.items.filter((n) => !old.some((o) => o.key === n.key))])
       setNext(page.next)
     } catch (e) {
@@ -91,14 +86,16 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
   /** Les fichiers d'un mod GameBanana déjà installés : sa clé, ou celle-ci suivie du fichier. */
   const installedFrom = (key: string) => instance.mods.filter((m) => m.key === key || (m.key.startsWith('gamebanana.') && m.key.startsWith(`${key}.`)))
 
-  /** Un mod GameBanana peut proposer plusieurs fichiers : le joueur choisit. */
-  async function install(item: Item) {
-    if (!gamebanana) return onInstall(item, kind)
+  /** La dernière version qui convient s'installe en un clic ; sinon, le joueur choisit. */
+  async function install(item: SearchItem) {
+    if (source === 'thunderstore') return item.warning ? setChoosing(item) : onInstall(item, kind)
     try {
-      const list = await api.gamebananaFiles(instance.id, item.key)
-      if (list.length === 1 && !installedFrom(item.key).length) onInstall(item, kind, list[0].id)
-      else if (list.length === 1) notify(`${item.name} est déjà installé.`)
-      else if (list.length) setFiles({ item, files: list })
+      const list = await api.versions(instance.id, item.key, kind)
+      const fit = list.filter((v) => !v.warning && !v.old)
+      if (source === 'modrinth') return fit.length ? onInstall(item, kind) : setChoosing(item)
+      // GameBanana : plusieurs fichiers se complètent souvent, on demande lequel.
+      if (fit.length === 1 && !installedFrom(item.key).length) onInstall(item, kind, fit[0].id)
+      else if (list.length) setChoosing(item)
       else notify(`GameBanana n'a aucun fichier à installer pour ${item.name}.`, true)
     } catch (e) {
       notify(String(e), true)
@@ -136,6 +133,12 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
                 <option value="updated">Mis à jour récemment</option>
               </select>
             </label>
+            {!gamebanana && (
+              <label className="flex items-center gap-2 text-soft">
+                <input type="checkbox" checked={compatible} onChange={(e) => setCompatible(e.target.checked)} className="size-4 accent-[var(--color-accent)]" />
+                Compatibles seulement
+              </label>
+            )}
           </>
         )}
       </div>
@@ -172,6 +175,7 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
                 key={item.key}
                 onContextMenu={(e) => showMenu(e, [
                   { text: !installed ? 'Installer' : gamebanana ? 'Ajouter un autre fichier' : 'Déjà installé', run: () => install(item), off: (installed && !gamebanana) || !!task || locked },
+                  { text: 'Choisir la version', run: () => setChoosing(item), off: !!task || locked },
                   { text: 'Voir la page du mod', run: () => openUrl(item.url) },
                   ...(gamebanana ? [] : [{ text: `Chercher les mods de ${item.author}`, run: () => search(item.author) }]),
                 ])}
@@ -182,7 +186,7 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
                     <div className="min-w-0">
                       <p className="truncate"><span className="font-semibold">{item.name}</span> <span className="ml-1 text-xs text-soft">{item.author}</span></p>
                       <p className="truncate text-soft" title={item.description}>{item.description}</p>
-                      {item.other_backend && <p className="text-xs text-alert">Prévu pour la version {instance.backend === 'mono' ? 'IL2CPP' : 'Mono'} du jeu</p>}
+                      {item.warning && <p className="truncate text-xs text-alert" title={item.warning}>{item.warning}</p>}
                     </div>
                   </div>
                 </td>
@@ -191,6 +195,7 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
                 <td className={td}>
                   <div className="flex items-center justify-end gap-1">
                     <IconButton label={`Voir la page de ${item.name}`} onClick={() => openUrl(item.url)}><ExternalLink size={14} /></IconButton>
+                    <IconButton label={`Choisir la version de ${item.name}`} disabled={!!task || locked} onClick={() => setChoosing(item)}><ChevronDown size={14} /></IconButton>
                     {installed && gamebanana && !task ? (
                       <Button look="quiet" onClick={() => install(item)} disabled={locked} title="Ajouter un autre fichier de ce mod" className="w-24 !px-0 !font-normal">
                         <Check size={14} className="text-[#4cc27e]" /> Installé
@@ -216,27 +221,15 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
           )}
         </Table>
       )}
-      {files && (
-        <Dialog title={`Quel fichier de ${files.item.name} ?`} onClose={() => setFiles(null)} wide>
-          <ul>
-            {files.files.map((file) => (
-              <li key={file.id} className="flex items-center gap-4 border-b border-line py-3 last:border-0">
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold break-all">{file.name}</p>
-                  <p className="text-xs text-soft">
-                    {file.description && `${file.description}. `}
-                    {weight(file.size)}, ajouté le {day(file.date)}
-                  </p>
-                </div>
-                {instance.mods.some((m) => m.file === file.id) ? (
-                  <span className="flex items-center gap-1.5 text-soft"><Check size={14} className="text-[#4cc27e]" /> Installé</span>
-                ) : (
-                  <Button onClick={() => { onInstall(files.item, kind, file.id); setFiles(null) }} disabled={locked}>Installer</Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Dialog>
+      {choosing && (
+        <VersionDialog
+          instance={instance}
+          item={choosing}
+          kind={kind}
+          locked={locked}
+          onChoose={(version) => { onInstall(choosing, kind, version); setChoosing(null) }}
+          onClose={() => setChoosing(null)}
+        />
       )}
     </>
   )

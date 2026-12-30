@@ -63,7 +63,7 @@ fn main() {
             commands::rename_instance,
             commands::delete_instance,
             commands::search_mods,
-            commands::gamebanana_files,
+            commands::mod_versions,
             commands::minecraft_settings,
             commands::set_minecraft_settings,
             commands::install_mod,

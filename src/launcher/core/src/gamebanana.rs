@@ -2,9 +2,9 @@
 
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-use crate::model::{SearchItem, SearchPage, Sort};
+use crate::model::{ModVersion, SearchItem, SearchPage, Sort};
 use crate::net::Net;
 
 const API: &str = "https://gamebanana.com/apiv11";
@@ -129,7 +129,7 @@ pub async fn search(net: &Net, game: u32, query: &str, sort: Sort, offset: usize
             downloads: r.likes,
             updated: date(r.modified),
             url: r.url,
-            other_backend: false,
+            warning: None,
         })
         .collect();
     Ok(SearchPage { next: offset + limit, total: page.meta.total, items })
@@ -191,36 +191,51 @@ pub struct File {
     archived: bool,
 }
 
-/// Un fichier proposé au choix dans l'interface.
-#[derive(Debug, Serialize)]
-pub struct Choice {
-    pub id: u64,
-    pub name: String,
-    pub description: String,
-    pub size: u64,
-    pub date: String,
-}
-
 impl File {
-    pub fn choice(&self) -> Choice {
-        Choice { id: self.id, name: self.name.clone(), description: self.description.clone(), size: self.size, date: date(self.added) }
+    /// Remplacé par son auteur.
+    pub fn is_old(&self) -> bool {
+        self.archived
+    }
+
+    fn choice(&self) -> ModVersion {
+        ModVersion {
+            id: self.id.to_string(),
+            name: self.name.clone(),
+            details: self.description.trim().to_owned(),
+            date: date(self.added),
+            size: self.size,
+            warning: None,
+            old: self.archived,
+        }
     }
 }
 
 impl Profile {
     /// Fichiers à jour que l'antivirus de GameBanana n'a pas signalés.
     pub fn files(&self) -> Vec<&File> {
-        let mut files: Vec<&File> = self.files.iter().flatten().filter(|f| !f.archived && f.antivirus == "clean").collect();
+        self.safe_files().into_iter().filter(|f| !f.archived).collect()
+    }
+
+    /// Les mêmes, anciens fichiers compris, les plus récents d'abord.
+    fn safe_files(&self) -> Vec<&File> {
+        let mut files: Vec<&File> = self.files.iter().flatten().filter(|f| f.antivirus == "clean").collect();
         files.sort_by_key(|f| std::cmp::Reverse(f.added));
         files
     }
 
+    /// Ce que le joueur peut choisir : les fichiers à jour, puis les anciens.
+    pub fn choices(&self) -> Vec<ModVersion> {
+        let mut list: Vec<ModVersion> = self.safe_files().into_iter().map(File::choice).collect();
+        list.sort_by_key(|v| v.old);
+        list
+    }
+
     /// Le fichier demandé, ou le seul qui existe.
     pub fn pick(&self, wanted: Option<u64>) -> Result<&File> {
-        let files = self.files();
         match wanted {
-            Some(id) => files.into_iter().find(|f| f.id == id).context("Ce fichier n'est plus proposé par GameBanana"),
-            None => match files.as_slice() {
+            // Demandé par son numéro, un ancien fichier reste installable.
+            Some(id) => self.safe_files().into_iter().find(|f| f.id == id).context("Ce fichier n'est plus proposé par GameBanana"),
+            None => match self.files().as_slice() {
                 [only] => Ok(only),
                 [] => bail!("« {} » n'a aucun fichier à installer", self.name),
                 _ => bail!("« {} » propose plusieurs fichiers : choisis-en un dans le catalogue", self.name),
@@ -329,7 +344,11 @@ mod tests {
     fn seuls_les_fichiers_sains_et_a_jour_sont_proposes() {
         let p = profile_with(json!([file(1, "clean", false), file(2, "infected", false), file(3, "clean", true)]), json!(null));
         assert_eq!(p.pick(None).unwrap().id, 1);
-        assert!(p.pick(Some(2)).is_err() && p.pick(Some(3)).is_err());
+        // Un fichier signalé n'est jamais proposé ; un ancien ne s'installe que si le joueur le choisit.
+        assert!(p.pick(Some(2)).is_err());
+        assert!(p.pick(Some(3)).unwrap().is_old());
+        let choices: Vec<(String, bool)> = p.choices().into_iter().map(|v| (v.id, v.old)).collect();
+        assert_eq!(choices, [("1".to_owned(), false), ("3".to_owned(), true)]);
         let two = profile_with(json!([file(1, "clean", false), file(4, "clean", false)]), json!(null));
         assert_eq!(p.identity("gamebanana.1", p.pick(None).unwrap()), ("gamebanana.1".to_owned(), "Mod".to_owned()));
         let second = two.pick(Some(4)).unwrap();

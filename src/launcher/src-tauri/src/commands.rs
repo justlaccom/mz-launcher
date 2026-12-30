@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use mz_core::gamebanana::Choice;
 use mz_core::model::*;
 use mz_core::share::Share;
 use mz_core::{minecraft, update, Diagnosis, Exit, Launcher, MinecraftSettings};
@@ -140,16 +139,26 @@ pub fn take_requested(requested: State<'_, Requested>) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn search_mods(l: App<'_>, id: String, query: String, kind: Kind, sort: Sort, offset: usize, gamebanana: bool) -> Res<SearchPage> {
+#[allow(clippy::too_many_arguments)]
+pub async fn search_mods(
+    l: App<'_>,
+    id: String,
+    query: String,
+    kind: Kind,
+    sort: Sort,
+    offset: usize,
+    gamebanana: bool,
+    compatible: bool,
+) -> Res<SearchPage> {
     if gamebanana {
         return l.search_gamebanana(&id, &query, sort, offset).await.map_err(text);
     }
-    l.search(&id, &query, kind, sort, offset).await.map_err(text)
+    l.search(&id, &query, kind, sort, offset, compatible).await.map_err(text)
 }
 
 #[tauri::command]
-pub async fn gamebanana_files(l: App<'_>, id: String, key: String) -> Res<Vec<Choice>> {
-    l.gamebanana_files(&id, &key).await.map_err(text)
+pub async fn mod_versions(l: App<'_>, id: String, key: String, kind: Kind) -> Res<Vec<ModVersion>> {
+    l.mod_versions(&id, &key, kind).await.map_err(text)
 }
 
 #[tauri::command]
@@ -163,8 +172,8 @@ pub async fn set_minecraft_settings(l: App<'_>, id: String, settings: McSettings
 }
 
 #[tauri::command]
-pub async fn install_mod(app: AppHandle, l: App<'_>, id: String, key: String, file: Option<u64>, kind: Kind, task: String) -> Res<Installed> {
-    l.install_file(&id, &key, file, kind, &reporter(app, task)).await.map_err(text)
+pub async fn install_mod(app: AppHandle, l: App<'_>, id: String, key: String, version: Option<String>, kind: Kind, task: String) -> Res<Installed> {
+    l.install_version(&id, &key, version.as_deref(), kind, &reporter(app, task)).await.map_err(text)
 }
 
 #[tauri::command]

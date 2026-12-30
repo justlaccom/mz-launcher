@@ -127,6 +127,12 @@ pub struct InstalledMod {
     /// Fichier choisi sur GameBanana, où un mod peut en proposer plusieurs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<u64>,
+    /// Installé malgré une incompatibilité annoncée, qui est gardée ici.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+    /// Version choisie par le joueur à la place de la dernière : les mises à jour la laissent en place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -206,8 +212,23 @@ pub struct SearchItem {
     pub downloads: u64,
     pub updated: String,
     pub url: String,
-    /// Le mod vise l'autre moteur du jeu (Schedule I).
-    pub other_backend: bool,
+    /// Pourquoi ce mod risque de ne pas fonctionner dans l'environnement ; absent quand rien ne s'y oppose.
+    pub warning: Option<String>,
+}
+
+/// Une version d'un mod proposée au choix.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModVersion {
+    /// Numéro de version (Thunderstore), id de version (Modrinth) ou de fichier (GameBanana).
+    pub id: String,
+    pub name: String,
+    /// Ce qui la distingue : chargeur, versions du jeu, description du fichier.
+    pub details: String,
+    pub date: String,
+    pub size: u64,
+    pub warning: Option<String>,
+    /// Remplacée par son auteur.
+    pub old: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

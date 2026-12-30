@@ -2,6 +2,12 @@
 
 La section de chaque version est publiée sur GitHub et affichée dans la fenêtre de mise à jour de l'application.
 
+## 0.5.4
+
+- Le catalogue montre aussi les mods qui n'ont pas de version pour ton environnement, avec la raison. Une case « Compatibles seulement » les masque.
+- Tu peux choisir la version à installer, depuis le catalogue ou la liste de tes mods, y compris une version non prévue : un avertissement te le dit avant.
+- Une version choisie à la main n'est plus remplacée par les mises à jour.
+
 ## 0.5.3
 
 - Plusieurs sources de mods par jeu : GameBanana s'installe depuis l'application (20 jeux), Nexus Mods (75 jeux) et CurseForge (Minecraft) s'ouvrent sur leur site et le fichier téléchargé se dépose dans la fenêtre.

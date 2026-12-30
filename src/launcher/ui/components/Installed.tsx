@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { type InstalledMod, type Instance, type Kind, type Progress } from '../api'
 import { showMenu } from '../menu'
 import { Button, Dialog, IconButton, ModIcon, SearchField, Switch, Table, td, th } from './kit'
+import { VersionDialog } from './Versions'
 
 type Props = {
   instance: Instance
@@ -15,6 +16,7 @@ type Props = {
   onRemove: (mod: InstalledMod) => void
   onImport: () => void
   onCatalog: () => void
+  onVersion: (mod: InstalledMod, version: string) => void
 }
 
 type Column = 'enabled' | 'name' | 'kind'
@@ -27,8 +29,9 @@ const compare: Record<Column, (a: InstalledMod, b: InstalledMod) => number> = {
   kind: (a, b) => KIND[a.kind].localeCompare(KIND[b.kind]),
 }
 
-export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggle, onRemove, onImport, onCatalog }: Props) {
+export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggle, onRemove, onImport, onCatalog, onVersion }: Props) {
   const [removing, setRemoving] = useState<InstalledMod | null>(null)
+  const [choosing, setChoosing] = useState<InstalledMod | null>(null)
   const [filter, setFilter] = useState('')
   const [sort, setSort] = useState<{ by: Column; down: boolean }>({ by: 'name', down: false })
   const { mods } = instance
@@ -85,6 +88,7 @@ export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggl
             onContextMenu={(e) => showMenu(e, [
               !!updates[m.key] && { text: `Passer à ${updates[m.key]}`, run: () => onUpdate(m), off: locked || !!taskOf(m.key) },
               { text: m.enabled ? 'Désactiver' : 'Activer', run: () => onToggle(m, !m.enabled), off: locked },
+              m.source !== 'local' && { text: 'Changer de version', run: () => setChoosing(m), off: locked || !!taskOf(m.key) },
               !!m.url && { text: 'Voir la page du mod', run: () => openUrl(m.url!) },
               '-',
               { text: 'Retirer', run: () => remove(m), off: locked },
@@ -97,6 +101,7 @@ export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggl
                 <ModIcon src={m.icon} name={m.name} />
                 <div className="min-w-0">
                   <p className="truncate font-semibold">{m.name}</p>
+                  {m.warning && <p className="truncate text-xs text-alert" title={m.warning}>{m.warning}</p>}
                   {m.auto && usedBy(m).length > 0 && <p className="truncate text-xs text-soft">Nécessaire à {usedBy(m).map((o) => o.name).join(', ')}</p>}
                 </div>
               </div>
@@ -108,7 +113,11 @@ export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggl
                   {taskOf(m.key) ? 'Mise à jour' : `Passer à ${updates[m.key]}`}
                 </Button>
               ) : (
-                <span className="block max-w-36 truncate" title={m.version}>{m.source === 'local' ? '' : m.version}</span>
+                m.source !== 'local' && (
+                  <button type="button" onClick={() => setChoosing(m)} disabled={locked || !!taskOf(m.key)} title={`Changer de version${m.pinned ? ' (version choisie, les mises à jour la laissent)' : ''}`} className="block max-w-36 truncate hover:text-ink">
+                    {m.version}
+                  </button>
+                )
               )}
             </td>
             <td className={`${td} text-soft`}>{SOURCE[m.source]}</td>
@@ -122,6 +131,16 @@ export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggl
         ))}
         {!shown.length && <tr><td colSpan={6} className="py-10 text-center text-soft">Aucun mod installé ne correspond à « {filter} ».</td></tr>}
       </Table>
+      {choosing && (
+        <VersionDialog
+          instance={instance}
+          item={{ key: choosing.key, name: choosing.name, warning: choosing.warning }}
+          kind={choosing.kind}
+          locked={locked}
+          onChoose={(version) => { onVersion(choosing, version); setChoosing(null) }}
+          onClose={() => setChoosing(null)}
+        />
+      )}
       {removing && (
         <Dialog title={`Retirer ${removing.name} ?`} onClose={() => setRemoving(null)}>
           <p className="mb-5 text-soft">

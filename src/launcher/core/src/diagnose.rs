@@ -296,6 +296,8 @@ mod tests {
     fn installed(name: &str, key: &str, file: &str) -> InstalledMod {
         InstalledMod {
             file: None,
+            warning: None,
+            pinned: false,
             key: key.into(),
             source: Source::Thunderstore,
             kind: Kind::Mod,

@@ -34,6 +34,11 @@ pub struct SharedMod {
     pub enabled: bool,
     #[serde(default)]
     pub auto: bool,
+    /// Installé malgré un avertissement de compatibilité.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forced: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 impl Share {
@@ -47,6 +52,8 @@ impl Share {
             version: m.file.map_or_else(|| m.version.clone(), |f| f.to_string()),
             enabled: m.enabled,
             auto: m.auto,
+            forced: m.warning.is_some(),
+            pinned: m.pinned,
         };
         let gamebanana = inst.mods.iter().any(|m| m.source == Source::GameBanana);
         Self {

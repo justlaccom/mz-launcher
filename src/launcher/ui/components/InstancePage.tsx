@@ -78,11 +78,11 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
     return () => void stop.then((f) => f())
   }, [])
 
-  async function install(item: { key: string; name: string }, kind: Kind, verb = 'installé', file?: number) {
+  async function install(item: { key: string; name: string }, kind: Kind, verb = 'installé', version?: string) {
     const task = taskId(item.key)
     setTask(task, { task, label: item.name, ratio: null })
     try {
-      const { names, missing, notes } = await api.install(id, item.key, kind, task, file)
+      const { names, missing, notes } = await api.install(id, item.key, kind, task, version)
       const extra = names.length - 1
       notify(extra ? `${item.name} ${verb}, avec ${plural(extra, 'dépendance')}` : `${item.name} ${verb}`)
       if (missing.length) notify(`Thunderstore ne propose plus ${plural(missing.length, 'mod')} de ce pack : ${some(missing)}. Le reste est installé.`, true)
@@ -174,8 +174,8 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
       }
     >
       {running && tab !== 'settings' && <Notice className="mx-5 mt-4">Ferme le jeu pour modifier les mods de cet environnement.</Notice>}
-      {tab === 'mods' && <Installed instance={instance} updates={updates} taskOf={taskOf} locked={locked} onUpdate={(m) => update([m])} onToggle={toggle} onRemove={removeMod} onImport={pickFiles} onCatalog={() => setTab('catalog')} />}
-      {tab === 'catalog' && <Catalog instance={instance} taskOf={taskOf} locked={locked} notify={notify} onImport={pickFiles} onInstall={(item, kind, file) => install(item, kind, 'installé', file)} />}
+      {tab === 'mods' && <Installed instance={instance} updates={updates} taskOf={taskOf} locked={locked} onUpdate={(m) => update([m])} onToggle={toggle} onRemove={removeMod} onImport={pickFiles} onCatalog={() => setTab('catalog')} onVersion={(m, version) => install(m, m.kind, 'installé', version)} />}
+      {tab === 'catalog' && <Catalog instance={instance} taskOf={taskOf} locked={locked} notify={notify} onImport={pickFiles} onInstall={(item, kind, version) => install(item, kind, 'installé', version)} />}
       {tab === 'diagnostic' && <Diagnostic instance={instance} running={running} notify={notify} onToggle={toggle} />}
       {tab === 'settings' && <InstanceSettings instance={instance} locked={locked} notify={notify} onRenamed={reload} onDuplicate={() => onDuplicate(instance)} onShortcut={() => onShortcut(instance)} onDeleted={() => { refresh(); onDeleted() }} />}
       {dropping && <div className="absolute inset-2 z-30 grid place-content-center rounded border-2 border-dashed border-accent bg-panel/95 text-base font-semibold">Dépose tes mods ici</div>}

@@ -63,14 +63,14 @@ async fn main() -> Result<()> {
 
     // Les mods les plus téléchargés, une recherche par nom, et un pack pour les jeux BepInEx.
     let mut keys: Vec<String> =
-        l.search(&inst.id, "", Kind::Mod, Sort::Downloads, 0).await?.items.into_iter().take(5).map(|i| i.key).collect();
+        l.search(&inst.id, "", Kind::Mod, Sort::Downloads, 0, true).await?.items.into_iter().take(5).map(|i| i.key).collect();
     let queries: &[&str] = match loader {
         Loader::MelonLoader => &["S1API_Forked", "CustomStack"],
         Loader::BepInEx => &["modpack"],
         _ => &["mod menu", "jei"],
     };
     for q in queries {
-        let page = l.search(&inst.id, q, Kind::Mod, Sort::Relevance, 0).await?;
+        let page = l.search(&inst.id, q, Kind::Mod, Sort::Relevance, 0, true).await?;
         println!("« {q} » : {} résultats", page.total);
         keys.extend(page.items.first().map(|i| i.key.clone()));
     }
@@ -184,7 +184,7 @@ async fn one_game(root: &Path, def: &UnityGame) -> Result<String> {
     }
 
     // Le mod le plus téléchargé qui s'installe et contient du code. Un pack entier serait inutilement long.
-    let page = l.search(&inst.id, "", Kind::Mod, Sort::Downloads, 0).await?;
+    let page = l.search(&inst.id, "", Kind::Mod, Sort::Downloads, 0, true).await?;
     let (mut tried, mut installed) = (vec![], None);
     for item in page.items.iter().filter(|i| !i.name.to_lowercase().contains("pack")).take(6) {
         match l.install(&inst.id, &item.key, Kind::Mod, &|_| {}).await {
