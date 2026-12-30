@@ -255,7 +255,7 @@ pub fn search(catalog: &[Package], query: &str, sort: Sort, offset: usize, limit
             other_backend: p.other_backend(backend),
         })
         .collect();
-    SearchPage { total: hits.len() as u64, items }
+    SearchPage { next: offset + limit, total: hits.len() as u64, items }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,6 +277,16 @@ pub fn bepinex_layout(names: &[String], mod_dir: &str) -> Vec<(usize, PathBuf, T
         let parts: Vec<&str> = name.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").collect();
         let Some((file, dirs)) = parts.split_last() else { continue };
         if name.ends_with(['/', '\\']) || dirs.contains(&"__MACOSX") {
+            continue;
+        }
+        // CrewBoom (Bomb Rush Cyberfunk) ne lit ses personnages que dans son dossier de réglages.
+        if is_character(name, names) {
+            let mut dest = PathBuf::from("BepInEx/config/CrewBoom");
+            if dirs.iter().any(|d| d.eq_ignore_ascii_case("no_cypher")) {
+                dest.push("no_cypher");
+            }
+            dest.push(file);
+            out.push((i, dest, Target::Owned));
             continue;
         }
         let known = dirs.iter().enumerate().find_map(|(at, d)| ROUTES.into_iter().find(|r| r.eq_ignore_ascii_case(d)).map(|r| (at, r)));
@@ -301,6 +311,12 @@ pub fn bepinex_layout(names: &[String], mod_dir: &str) -> Vec<(usize, PathBuf, T
         out.push((i, dest, target));
     }
     out
+}
+
+/// Un personnage CrewBoom : son paquet « .cbb », et le « .json » du même nom qui l'accompagne.
+fn is_character(name: &str, names: &[String]) -> bool {
+    let lower = name.to_lowercase();
+    lower.ends_with(".cbb") || lower.strip_suffix(".json").is_some_and(|stem| names.iter().any(|n| n.to_lowercase() == format!("{stem}.cbb")))
 }
 
 /// Décide où va chaque fichier d'une archive de mod MelonLoader. Les auteurs n'ont pas tous la même arborescence.
@@ -496,5 +512,16 @@ mod tests {
     #[test]
     fn cle_de_dependance() {
         assert_eq!(dep_key("ifBars-S1API_Forked-3.0.1"), "ifBars-S1API_Forked");
+    }
+
+    #[test]
+    fn les_personnages_crewboom_vont_dans_les_reglages() {
+        let names: Vec<String> = ["Pack/a.cbb", "Pack/A.json", "no_cypher/b.cbb", "manifest.json", "plugins/Mod.dll"].map(str::to_owned).to_vec();
+        let out: Vec<String> = bepinex_layout(&names, "m").into_iter().map(|(_, d, _)| d.to_string_lossy().replace('\\', "/")).collect();
+        assert_eq!(
+            out,
+            ["BepInEx/config/CrewBoom/a.cbb", "BepInEx/config/CrewBoom/A.json", "BepInEx/config/CrewBoom/no_cypher/b.cbb",
+             "BepInEx/plugins/m/manifest.json", "BepInEx/plugins/m/Mod.dll"]
+        );
     }
 }

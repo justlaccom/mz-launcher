@@ -13,21 +13,21 @@ Des environnements de mods séparés pour **99 jeux**, créés en quelques clics
 | | Jeux Steam | Minecraft Java |
 | --- | --- | --- |
 | Chargeurs | BepInEx ou MelonLoader, selon le jeu | Fabric (avec Fabric API), NeoForge, Forge (1.12.2 et plus), Quilt |
-| Catalogue | Thunderstore, packs de mods compris | Modrinth : mods, packs de ressources, shaders |
-| Fichiers acceptés | `.zip`, `.dll` | `.jar`, `.zip` |
+| Installation depuis l'application | Thunderstore (packs de mods compris), GameBanana pour 20 jeux | Modrinth : mods, packs de ressources, shaders |
+| Téléchargement sur le site, puis dépôt dans la fenêtre | Nexus Mods (75 jeux) | CurseForge |
+| Fichiers acceptés | `.zip`, `.7z`, `.rar`, `.dll` | `.jar`, `.zip` |
 | Lancement | Direct, Steam ouvert | Par le launcher officiel, avec un profil dédié |
 | Sauvegardes | Communes à tous les environnements | Propres à chaque environnement |
 
-Les dépendances sont installées automatiquement, et retirées quand plus aucun mod n'en a besoin. Un mod peut être désactivé sans être supprimé.
+Les dépendances sont installées automatiquement, et retirées quand plus aucun mod n'en a besoin. Un mod peut être désactivé sans être supprimé. Avec Minecraft, Iris (Oculus avec Forge) s'installe avec le premier shader, et la mémoire, la taille de la fenêtre et Java se règlent par environnement.
 
 Pour essayer sans casser ce qui marche :
 
-- **Retour en arrière.** La liste des mods, fichiers compris, est gardée avant chaque ajout, mise à jour ou retrait (les dix derniers états). Les réglages des mods ne changent pas.
 - **Copie.** Un environnement se duplique avec ses mods et ses réglages.
 - **Pourquoi ça plante.** Après la partie, le journal de BepInEx ou MelonLoader est lu : les mods qui ne se sont pas chargés ou qui ont signalé des erreurs sont nommés. Pour Minecraft, le diagnostic se consulte à la main.
 - **Raccourci.** Une icône sur le Bureau, avec le logo du jeu, lance directement un environnement.
 
-Un environnement se partage avec un petit fichier `.mz` : il contient la liste des mods et leurs versions, mais aucun mod ni réglage. Celui qui l'ouvre télécharge les mêmes mods depuis Thunderstore ou Modrinth. Les mods ajoutés à la main n'y sont pas.
+Un environnement se partage avec un petit fichier `.mz` : il contient la liste des mods et leurs versions, mais aucun mod ni réglage. Celui qui l'ouvre télécharge les mêmes mods depuis Thunderstore, GameBanana ou Modrinth. Les mods ajoutés à la main n'y sont pas.
 
 L'application cherche une nouvelle version au démarrage puis toutes les cinq minutes, et se met à jour en un clic. L'installateur vient des versions publiées ici, et son empreinte SHA-256 est vérifiée avant de le lancer.
 
@@ -48,8 +48,14 @@ Les environnements sont rangés dans `%LOCALAPPDATA%\MzLauncher`.
 - Pour chaque jeu Steam, l'installation du chargeur et d'un mod est testée avec les vrais catalogues. Le lancement n'a été essayé qu'avec Schedule I, parce qu'il faut posséder le jeu. L'application le dit au moment de créer l'environnement. [Signale](https://github.com/justlaccom/mz-launcher/issues) ce qui ne marche pas.
 - Un mod retiré du catalogue par Thunderstore n'est jamais installé, même si un pack le demande. L'application te dit lesquels manquent.
 - L'installateur n'est pas signé : Windows SmartScreen affiche un avertissement. L'empreinte SHA-256 est publiée avec chaque version.
-- Nexus Mods et CurseForge ne sont pas intégrés. Télécharge le fichier sur leur site, puis dépose-le dans la fenêtre.
+- Nexus Mods et CurseForge demandent que chaque application soit enregistrée chez eux avant d'installer à la place du joueur. En attendant, les fichiers se téléchargent sur leur site.
+- Les mods GameBanana n'ont pas tous la même forme : certains demandent un autre mod ou une manipulation, indiqués sur leur page.
+- Minecraft se lance par le launcher officiel : Mojang refuse la connexion aux applications qu'il n'a pas approuvées.
 - Un mod trop ancien pour la version actuelle du jeu peut s'installer sans fonctionner.
+
+## Code repris
+
+La lecture des archives `.rar` utilise [rar-reader](https://github.com/centrevilletech/rar-reader), porté depuis libarchive (licence BSD à 2 clauses, © Tim Kientzle, Andres Mejia et Grzegorz Antoniak).
 
 ## Jeux pris en charge
 

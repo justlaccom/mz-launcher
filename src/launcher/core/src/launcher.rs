@@ -15,9 +15,23 @@ use crate::share::Share;
 use crate::store::Store;
 use crate::thunderstore::{Catalog, Target};
 use crate::unity::{self, UnityGame};
-use crate::{diagnose, history, loaders, minecraft, modrinth, shortcut, stats, steam, thunderstore, update};
+use crate::{archive, diagnose, gamebanana, loaders, minecraft, modrinth, shortcut, stats, steam, thunderstore, update};
 
 const PAGE: usize = 30;
+
+/// Sans Iris (Oculus pour Forge), un shader ne s'affiche pas.
+const IRIS: &str = "YL57xq9U";
+const OCULUS: &str = "GchcoXML";
+/// Le mod qui lit les personnages de Bomb Rush Cyberfunk.
+const CREWBOOM: &str = "SoftGoat-CrewBoom";
+
+/// Réglages d'un profil Minecraft et ce que ce PC permet.
+#[derive(Debug, serde::Serialize)]
+pub struct MinecraftSettings {
+    #[serde(flatten)]
+    pub settings: McSettings,
+    pub max_memory: u32,
+}
 
 /// Comment la dernière partie d'un environnement s'est terminée.
 #[derive(Clone, Copy, Debug, serde::Serialize)]
@@ -164,6 +178,7 @@ impl Launcher {
             created_at: chrono::Utc::now(),
             last_played: None,
             mods: vec![],
+            minecraft: None,
         };
         let result = match unity::game(new.game) {
             Some(game) => self.prepare_steam(&mut inst, game, on).await,
@@ -216,7 +231,22 @@ impl Launcher {
         let projects = if catalog.is_none() { modrinth::projects(&self.net, &ids).await? } else { vec![] };
         for (i, m) in share.mods.iter().enumerate() {
             let overall = |p: Progress| on(Progress { ratio: p.ratio.map(|r| (i as f64 + r) / total), ..p });
-            if let Some(catalog) = &catalog {
+            if let (Source::GameBanana, Some(mod_id)) = (m.source, gamebanana::parse_key(&m.key)) {
+                let Ok(profile) = gamebanana::profile(&self.net, gamebanana_game(share.game)?, mod_id).await else {
+                    missing.push(m.name.clone());
+                    continue;
+                };
+                let wanted = profile.pick(m.version.parse().ok());
+                let replaced = wanted.is_err();
+                let Ok(file) = wanted.or_else(|_| profile.pick(None)) else {
+                    missing.push(m.name.clone());
+                    continue;
+                };
+                if replaced {
+                    changed.push(m.name.clone());
+                }
+                self.place_gamebanana(inst, &profile, file, (m.key.clone(), m.name.clone()), m.auto, &overall).await?;
+            } else if let Some(catalog) = &catalog {
                 let backend = inst.backend.unwrap_or(Backend::Il2cpp);
                 let usable = |p: &&thunderstore::Package| !p.other_backend(backend) && p.other_loader(inst.loader).is_none();
                 match thunderstore::find(catalog, &m.key).filter(usable) {
@@ -355,40 +385,25 @@ impl Launcher {
         Ok(inst)
     }
 
-    // ---- Retour en arrière ----
+    // ---- Réglages Minecraft ----
 
-    /// Garde l'état des mods, à appeler avant de les changer.
-    pub async fn checkpoint(&self, id: &str) -> Result<()> {
-        let _guard = self.writing.lock().await;
-        self.ensure_stopped(id)?;
-        let mut inst = self.store.load(id)?;
-        self.sync(&mut inst);
-        let dir = self.store.instance_dir(id);
-        tokio::task::spawn_blocking(move || history::save(&dir, &inst.mods).and_then(|_| history::prune(&dir))).await?
-    }
-
-    pub fn history(&self, id: &str) -> Result<Vec<history::Snapshot>> {
-        self.store.load(id)?;
-        Ok(history::list(&self.store.instance_dir(id)))
-    }
-
-    /// Remet les mods d'un état gardé. L'état quitté est gardé à son tour. Les réglages des mods ne changent pas.
-    pub async fn restore(&self, id: &str, snapshot: &str) -> Result<Instance> {
-        let _guard = self.writing.lock().await;
-        self.ensure_stopped(id)?;
-        let mut inst = self.store.load(id)?;
-        self.sync(&mut inst);
-        let dir = self.store.instance_dir(id);
-        let target = history::load(&dir, snapshot)?;
-        history::save(&dir, &inst.mods)?;
-        while let Some(m) = inst.mods.pop() {
-            self.delete_files(&inst, &m)?;
+    pub fn minecraft_settings(&self, id: &str) -> Result<MinecraftSettings> {
+        let inst = self.store.load(id)?;
+        if inst.game != Game::MINECRAFT {
+            bail!("Ces réglages ne concernent que Minecraft");
         }
-        history::put_back(&dir, &target)?;
-        inst.mods = target.mods;
+        Ok(MinecraftSettings { settings: minecraft::profile_settings(&self.minecraft_dir, &inst), max_memory: minecraft::total_memory() })
+    }
+
+    pub async fn set_minecraft_settings(&self, id: &str, settings: McSettings) -> Result<()> {
+        let _guard = self.writing.lock().await;
+        let mut inst = self.store.load(id)?;
+        if inst.game != Game::MINECRAFT {
+            bail!("Ces réglages ne concernent que Minecraft");
+        }
+        inst.minecraft = Some(checked(settings, minecraft::total_memory())?);
         self.store.save(&inst)?;
-        history::prune(&dir)?;
-        Ok(inst)
+        minecraft::upsert_profile(&self.minecraft_dir, &inst, &self.store.game_dir(id))
     }
 
     // ---- Diagnostic et raccourci ----
@@ -521,16 +536,167 @@ impl Launcher {
         }
     }
 
+    pub async fn search_gamebanana(&self, id: &str, query: &str, sort: Sort, offset: usize) -> Result<SearchPage> {
+        let game = gamebanana_game(self.store.load(id)?.game)?;
+        gamebanana::search(&self.net, game, query, sort, offset, PAGE).await
+    }
+
+    /// Les fichiers d'un mod GameBanana, qui peut en proposer plusieurs.
+    pub async fn gamebanana_files(&self, id: &str, key: &str) -> Result<Vec<gamebanana::Choice>> {
+        let game = gamebanana_game(self.store.load(id)?.game)?;
+        let mod_id = gamebanana::parse_key(key).context("Mod GameBanana inconnu")?;
+        let profile = gamebanana::profile(&self.net, game, mod_id).await?;
+        Ok(profile.files().into_iter().map(gamebanana::File::choice).collect())
+    }
+
     /// Installe ou met à jour un mod et ses dépendances.
     pub async fn install(&self, id: &str, key: &str, kind: Kind, on: OnProgress<'_>) -> Result<Installed> {
+        self.install_file(id, key, None, kind, on).await
+    }
+
+    /// Comme `install`, avec le fichier choisi pour un mod GameBanana.
+    pub async fn install_file(&self, id: &str, key: &str, file: Option<u64>, kind: Kind, on: OnProgress<'_>) -> Result<Installed> {
         let _guard = self.writing.lock().await;
         self.ensure_stopped(id)?;
         let mut inst = self.store.load(id)?;
         step(on, "Recherche des dépendances");
         if inst.game == Game::MINECRAFT {
-            return Ok(Installed { names: self.install_modrinth(&mut inst, key, kind, on).await?, missing: vec![] });
+            let mut done = Installed { names: self.install_modrinth(&mut inst, key, kind, on).await?, missing: vec![], notes: vec![] };
+            if kind == Kind::Shader {
+                self.ensure_shader_loader(&mut inst, &mut done, on).await?;
+            }
+            return Ok(done);
         }
-        self.install_thunderstore(&mut inst, key, on).await
+        match gamebanana::parse_key(key) {
+            Some(mod_id) => self.install_gamebanana(&mut inst, mod_id, key, file, on).await,
+            None => self.install_thunderstore(&mut inst, key, on).await,
+        }
+    }
+
+    /// Installe ou réactive le mod qui affiche les shaders.
+    async fn ensure_shader_loader(&self, inst: &mut Instance, done: &mut Installed, on: OnProgress<'_>) -> Result<()> {
+        if let Some(at) = inst.mods.iter().position(|m| is_shader_loader(&m.key)) {
+            if !inst.mods[at].enabled {
+                self.toggle_files(&inst.id, inst.loader, &mut inst.mods[at], true)?;
+                self.store.save(inst)?;
+            }
+            return Ok(());
+        }
+        // Déposé à la main : on n'en ajoute pas un second.
+        let by_hand = |m: &InstalledMod| m.source == Source::Local && m.kind == Kind::Mod && ["iris", "oculus", "optifine"].iter().any(|n| m.name.to_lowercase().contains(n));
+        if inst.mods.iter().any(by_hand) {
+            return Ok(());
+        }
+        let (project, name) = if inst.loader == Loader::Forge { (OCULUS, "Oculus") } else { (IRIS, "Iris") };
+        match self.install_modrinth(inst, project, Kind::Mod, on).await {
+            Ok(names) => {
+                done.names.extend(names);
+                if let Some(m) = inst.mods.iter_mut().find(|m| m.key == project) {
+                    m.auto = true;
+                }
+                self.store.save(inst)?;
+            }
+            Err(e) => done.notes.push(format!("Le shader est installé, mais {name}, qui l'affiche, n'a pas pu l'être : {e:#}")),
+        }
+        Ok(())
+    }
+
+    async fn install_gamebanana(&self, inst: &mut Instance, mod_id: u64, asked: &str, file: Option<u64>, on: OnProgress<'_>) -> Result<Installed> {
+        step(on, "Lecture de la fiche GameBanana");
+        let profile = gamebanana::profile(&self.net, gamebanana_game(inst.game)?, mod_id).await?;
+        let file = profile.pick(file)?;
+        let identity = profile.identity(asked, file);
+        let key = identity.0.clone();
+        let (name, deps) = self.place_gamebanana(inst, &profile, file, identity, false, on).await?;
+        let mut done = Installed { names: vec![name], missing: vec![], notes: vec![] };
+        for dep in deps.iter().filter(|d| thunderstore::loader_of(d).is_none()) {
+            if inst.mods.iter().any(|m| &m.key == dep) {
+                continue;
+            }
+            match self.install_thunderstore(inst, dep, on).await {
+                Ok(installed) => {
+                    done.names.extend(installed.names);
+                    if let Some(m) = inst.mods.iter_mut().find(|m| &m.key == dep) {
+                        m.auto = true;
+                    }
+                    self.store.save(inst)?;
+                }
+                Err(e) => done.notes.push(format!("{dep}, demandé par ce mod, n'a pas pu être installé : {e:#}")),
+            }
+        }
+        let (_, mut elsewhere) = profile.requirements();
+        // « Crew Boom », cité avec un lien GitHub, est celui qui vient d'être installé depuis Thunderstore.
+        let plain = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+        elsewhere.retain(|name| {
+            !deps.iter().any(|d| inst.mods.iter().any(|m| &m.key == d) && plain(name).contains(&plain(d.rsplit('-').next().unwrap_or(d))))
+        });
+        if !elsewhere.is_empty() {
+            done.notes.push(format!("Sa page demande aussi : {}. À installer toi-même.", elsewhere.join(", ")));
+        } else if deps.is_empty() && inst.mods.iter().any(|m| m.key == key && !m.files.iter().any(|f| f.to_lowercase().ends_with(".dll"))) {
+            done.notes.push("Ce mod ne contient pas de plugin : lis les instructions de sa page, il a peut-être besoin d'un autre mod.".into());
+        }
+        Ok(done)
+    }
+
+    /// Télécharge et pose un fichier d'un mod GameBanana. Renvoie son nom et les mods Thunderstore dont il a besoin.
+    async fn place_gamebanana(
+        &self,
+        inst: &mut Instance,
+        profile: &gamebanana::Profile,
+        file: &gamebanana::File,
+        (key, name): (String, String),
+        auto: bool,
+        on: OnProgress<'_>,
+    ) -> Result<(String, Vec<String>)> {
+        let dir = self.store.game_dir(&inst.id);
+        let backend = inst.backend.unwrap_or(Backend::Il2cpp);
+        let download = self.store.cache().join(format!("gb-{}", file.id));
+        self.net.download(&file.url, &download, &Checksum::Md5(file.md5.clone()), &profile.name, on).await?;
+        let extracted = self.as_zip(&download).and_then(|(zip, converted)| {
+            let files = self.replace_files(inst, &key, || {
+                extract(&zip, &dir, inst.loader, backend, &format!("GameBanana-{}", file.id), false)
+            });
+            if converted {
+                let _ = fs::remove_file(&zip);
+            }
+            files
+        });
+        let _ = fs::remove_file(&download);
+        let files = extracted.with_context(|| format!("Installation de {}", profile.name))?;
+        if files.is_empty() {
+            bail!("« {} » ne contient aucun fichier à installer", profile.name);
+        }
+        let (mut deps, _) = profile.requirements();
+        if files.iter().any(|f| f.to_lowercase().ends_with(".cbb")) && !deps.iter().any(|d| d == CREWBOOM) {
+            deps.push(CREWBOOM.to_owned());
+        }
+        let entry = InstalledMod {
+            key,
+            source: Source::GameBanana,
+            kind: Kind::Mod,
+            name: name.clone(),
+            version: profile.version_of(file),
+            icon: profile.icon(),
+            url: Some(profile.url.clone()),
+            files,
+            enabled: true,
+            auto,
+            deps: deps.clone(),
+            file: Some(file.id),
+        };
+        self.register(inst, entry)?;
+        Ok((name, deps))
+    }
+
+    /// Le zip à lire pour cette archive : elle-même, ou sa conversion, à effacer après usage (le booléen).
+    fn as_zip(&self, path: &Path) -> Result<(PathBuf, bool)> {
+        let format = archive::format(path)?;
+        if format == archive::Format::Zip {
+            return Ok((path.to_path_buf(), false));
+        }
+        let zip = self.store.cache().join(format!("converti-{}.zip", uuid::Uuid::new_v4().simple()));
+        archive::to_zip(path, format, &zip)?;
+        Ok((zip, true))
     }
 
     async fn install_thunderstore(&self, inst: &mut Instance, key: &str, on: OnProgress<'_>) -> Result<Installed> {
@@ -587,7 +753,7 @@ impl Launcher {
             names.push(self.place_thunderstore(inst, package, version, package.full_name != key, &overall).await?);
         }
         names.reverse();
-        Ok(Installed { names, missing })
+        Ok(Installed { names, missing, notes: vec![] })
     }
 
     /// Télécharge et pose une version précise d'un mod, sans ses dépendances. Renvoie son nom.
@@ -621,6 +787,7 @@ impl Launcher {
             enabled: true,
             auto,
             deps: package.latest.dependencies.iter().map(|d| thunderstore::dep_key(d).to_owned()).collect(),
+            file: None,
         };
         self.register(inst, entry)?;
         Ok(package.title())
@@ -670,6 +837,7 @@ impl Launcher {
             enabled: true,
             auto,
             deps: version.required(),
+            file: None,
         };
         self.register(inst, entry)?;
         Ok(project.title.clone())
@@ -703,20 +871,21 @@ impl Launcher {
         self.store.save(inst)
     }
 
-    pub async fn import(&self, id: &str, paths: &[PathBuf]) -> Result<Vec<String>> {
+    pub async fn import(&self, id: &str, paths: &[PathBuf]) -> Result<Installed> {
         let _guard = self.writing.lock().await;
         self.ensure_stopped(id)?;
         let mut inst = self.store.load(id)?;
         let game = self.store.game_dir(id);
-        let mut done = vec![];
+        let mut done = Installed { names: vec![], missing: vec![], notes: vec![] };
+        let mut shader = false;
         for path in paths {
             let name = path.file_name().and_then(|n| n.to_str()).context("Nom de fichier illisible")?.to_owned();
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
             let (kind, folder) = match (inst.loader, ext.as_str()) {
                 (Loader::MelonLoader, "dll") => (Kind::Mod, "Mods"),
                 (Loader::BepInEx, "dll") => (Kind::Mod, "BepInEx/plugins"),
-                (Loader::MelonLoader | Loader::BepInEx, "zip") => (Kind::Mod, ""),
-                (Loader::MelonLoader | Loader::BepInEx, _) => bail!("« {name} » n'est pas pris en charge. Ajoute un fichier .zip ou .dll ; décompresse d'abord les .rar et .7z."),
+                (Loader::MelonLoader | Loader::BepInEx, "zip" | "7z" | "rar") => (Kind::Mod, ""),
+                (Loader::MelonLoader | Loader::BepInEx, _) => bail!("« {name} » n'est pas pris en charge. Ajoute un fichier .zip, .7z, .rar ou .dll."),
                 (_, "jar") => (Kind::Mod, Kind::Mod.folder()),
                 (_, "zip") => {
                     let kind = pack_kind(path)?;
@@ -727,7 +896,12 @@ impl Launcher {
             let mut entry = local_mod(&name, kind, vec![], true);
             entry.files = self.replace_files(&inst, &entry.key, || {
                 if folder.is_empty() {
-                    return extract(path, &game, inst.loader, inst.backend.unwrap_or(Backend::Il2cpp), &entry.name, false);
+                    let (zip, converted) = self.as_zip(path)?;
+                    let files = extract(&zip, &game, inst.loader, inst.backend.unwrap_or(Backend::Il2cpp), &entry.name, false);
+                    if converted {
+                        let _ = fs::remove_file(&zip);
+                    }
+                    return files;
                 }
                 let dest = game.join(folder).join(&name);
                 if dest != *path {
@@ -736,8 +910,12 @@ impl Launcher {
                 }
                 Ok(vec![format!("{folder}/{name}")])
             })?;
-            done.push(entry.name.clone());
+            done.names.push(entry.name.clone());
+            shader |= entry.kind == Kind::Shader;
             self.register(&mut inst, entry)?;
+        }
+        if shader {
+            self.ensure_shader_loader(&mut inst, &mut done, &|_| {}).await?;
         }
         Ok(done)
     }
@@ -780,7 +958,8 @@ impl Launcher {
             self.delete_files(&inst, &inst.mods[at])?;
             removed.push(inst.mods.remove(at).name);
             self.store.save(&inst)?;
-            next = inst.mods.iter().find(|m| m.auto && !inst.mods.iter().any(|o| o.deps.contains(&m.key))).map(|m| m.key.clone());
+            let needed = |key: &str| inst.mods.iter().any(|o| o.deps.iter().any(|d| d == key) || (o.kind == Kind::Shader && is_shader_loader(key)));
+            next = inst.mods.iter().find(|m| m.auto && !needed(&m.key)).map(|m| m.key.clone());
         }
         Ok(removed)
     }
@@ -812,7 +991,7 @@ impl Launcher {
         let inst = self.store.load(id)?;
         if let Some(game) = unity::game(inst.game) {
             let catalog = self.catalog(game.community).await?;
-            return Ok(inst
+            let mut updates: Vec<Update> = inst
                 .mods
                 .iter()
                 .filter(|m| m.source == Source::Thunderstore)
@@ -820,7 +999,12 @@ impl Launcher {
                     let latest = &thunderstore::find(&catalog, &m.key)?.latest.version_number;
                     (*latest != m.version).then(|| Update { key: m.key.clone(), version: latest.clone() })
                 })
-                .collect());
+                .collect();
+            if let Some(id) = game.gamebanana {
+                let checks: Vec<_> = inst.mods.iter().filter(|m| m.source == Source::GameBanana).map(|m| self.newer_file(id, m)).collect();
+                updates.extend(stream::iter(checks).buffered(4).filter_map(|r| async { r.ok().flatten() }).collect::<Vec<_>>().await);
+            }
+            return Ok(updates);
         }
         let mut checks = vec![];
         for m in inst.mods.iter().filter(|m| m.source == Source::Modrinth) {
@@ -828,6 +1012,17 @@ impl Launcher {
         }
         let results: Vec<Result<Option<Update>>> = stream::iter(checks).buffered(6).collect().await;
         results.into_iter().filter_map(Result::transpose).collect()
+    }
+
+    /// L'auteur a remplacé son fichier. Avec plusieurs fichiers, impossible de savoir lequel succède à celui choisi.
+    async fn newer_file(&self, game: u32, m: &InstalledMod) -> Result<Option<Update>> {
+        // Un complément (clé avec numéro de fichier) ne se remplace pas par un autre fichier du même mod.
+        let Some(mod_id) = gamebanana::parse_key(&m.key).filter(|id| m.key == gamebanana::key(*id)) else { return Ok(None) };
+        let profile = gamebanana::profile(&self.net, game, mod_id).await?;
+        Ok(match profile.files().as_slice() {
+            [only] if Some(only.id) != m.file => Some(Update { key: m.key.clone(), version: profile.version_of(only) }),
+            _ => None,
+        })
     }
 
     async fn newer(&self, inst: &Instance, m: &InstalledMod) -> Result<Option<Update>> {
@@ -925,6 +1120,30 @@ fn locate(game: &UnityGame, settings: &Settings, libraries: &[PathBuf]) -> Optio
     chosen.or_else(|| steam::find_game(libraries, game.app_id)).filter(|d| game.is_dir(d))
 }
 
+fn checked(mut s: McSettings, max_memory: u32) -> Result<McSettings> {
+    if !(1024..=max_memory).contains(&s.memory) {
+        bail!("La mémoire doit être comprise entre 1 Go et {} Go", max_memory / 1024);
+    }
+    if s.java_args.len() > 500 || s.java_args.chars().any(char::is_control) {
+        bail!("Les arguments Java sont trop longs ou illisibles");
+    }
+    // La mémoire a son propre réglage : un second « -Xmx » le contredirait.
+    s.java_args = s.java_args.split_whitespace().filter(|a| !a.starts_with("-Xmx")).collect::<Vec<_>>().join(" ");
+    match (s.width, s.height) {
+        (None, None) => {}
+        (Some(w), Some(h)) if (320..=7680).contains(&w) && (240..=4320).contains(&h) => {}
+        _ => bail!("La fenêtre doit mesurer au moins 320 × 240, avec une largeur et une hauteur"),
+    }
+    s.java_path = s.java_path.map(|p| p.trim().to_owned()).filter(|p| !p.is_empty());
+    if let Some(path) = &s.java_path {
+        let name = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or_default().to_lowercase();
+        if !["javaw.exe", "java.exe"].contains(&name.as_str()) || !Path::new(path).is_file() {
+            bail!("Choisis le fichier javaw.exe d'une installation de Java");
+        }
+    }
+    Ok(s)
+}
+
 /// « Nom (copie) », puis « Nom (copie 2) »…, sans dépasser la longueur permise.
 fn copy_name(name: &str, others: &[Instance]) -> String {
     let base = name.rsplit_once(" (copie").filter(|(_, end)| end.ends_with(')')).map_or(name, |x| x.0);
@@ -961,7 +1180,16 @@ fn local_mod(file: &str, kind: Kind, files: Vec<String>, enabled: bool) -> Insta
         enabled,
         auto: false,
         deps: vec![],
+        file: None,
     }
+}
+
+fn gamebanana_game(game: Game) -> Result<u32> {
+    unity::game(game).and_then(|g| g.gamebanana).context("Ce jeu n'a pas de mods sur GameBanana")
+}
+
+fn is_shader_loader(key: &str) -> bool {
+    key == IRIS || key == OCULUS
 }
 
 fn pack_kind(path: &Path) -> Result<Kind> {
@@ -1045,6 +1273,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             last_played: None,
             mods: vec![],
+            minecraft: None,
         };
         fs::create_dir_all(launcher.store.game_dir("test").join("Mods")).unwrap();
         launcher.store.save(&inst).unwrap();
@@ -1175,64 +1404,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn revenir_en_arriere() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (l, id) = setup(tmp.path());
-        let game = l.store.game_dir(&id);
-        let (a, b) = (tmp.path().join("A.dll"), tmp.path().join("B.dll"));
-        fs::write(&a, "a1").unwrap();
-        fs::write(&b, "b1").unwrap();
-        l.import(&id, &[a.clone()]).await.unwrap();
-        l.set_enabled(&id, "local:a.dll", false).await.unwrap();
-        l.checkpoint(&id).await.unwrap();
-        l.checkpoint(&id).await.unwrap();
-        assert_eq!(l.history(&id).unwrap().len(), 1, "deux états identiques n'en font qu'un");
-
-        l.set_enabled(&id, "local:a.dll", true).await.unwrap();
-        fs::write(&a, "a2").unwrap();
-        l.import(&id, &[a, b]).await.unwrap();
-        let before = l.history(&id).unwrap().remove(0);
-
-        let back = l.restore(&id, &before.id).await.unwrap();
-        assert_eq!(back.mods.len(), 1);
-        assert_eq!(fs::read_to_string(game.join("Mods/A.dll.disabled")).unwrap(), "a1");
-        assert!(!game.join("Mods/A.dll").exists() && !game.join("Mods/B.dll").exists());
-
-        // L'état quitté est gardé : on peut y retourner.
-        let left = l.history(&id).unwrap().remove(0);
-        assert_eq!(left.mods.len(), 2);
-        l.restore(&id, &left.id).await.unwrap();
-        assert_eq!(fs::read_to_string(game.join("Mods/A.dll")).unwrap(), "a2");
-        assert_eq!(fs::read_to_string(game.join("Mods/B.dll")).unwrap(), "b1");
-
-        // Un mod qui se réécrit ne change pas sa copie gardée.
-        fs::write(game.join("Mods/B.dll"), "modifié").unwrap();
-        l.restore(&id, &left.id).await.unwrap();
-        assert_eq!(fs::read_to_string(game.join("Mods/B.dll")).unwrap(), "b1");
-
-        // Une copie disparue : rien n'est effacé.
-        fs::remove_dir_all(l.store.instance_dir(&id).join("history/blobs")).unwrap();
-        let oldest = l.history(&id).unwrap().pop().unwrap();
-        assert!(l.restore(&id, &oldest.id).await.is_err());
-        assert!(game.join("Mods/B.dll").exists());
-        assert!(l.restore(&id, "../x").await.is_err());
-    }
-
-    #[tokio::test]
-    async fn seuls_les_derniers_etats_sont_gardes() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (l, id) = setup(tmp.path());
-        let dll = tmp.path().join("A.dll");
-        for i in 0..14 {
-            fs::write(&dll, format!("version {i}")).unwrap();
-            l.import(&id, &[dll.clone()]).await.unwrap();
-            l.checkpoint(&id).await.unwrap();
-        }
-        assert_eq!(l.history(&id).unwrap().len(), 10);
-        assert_eq!(fs::read_dir(l.store.instance_dir(&id).join("history/blobs")).unwrap().count(), 10);
-    }
-
-    #[tokio::test]
     async fn dupliquer_sans_toucher_a_l_original_ni_au_jeu() {
         let tmp = tempfile::tempdir().unwrap();
         let (l, id) = setup(tmp.path());
@@ -1248,7 +1419,6 @@ mod tests {
         let dll = tmp.path().join("A.dll");
         fs::write(&dll, "a").unwrap();
         l.import(&id, &[dll]).await.unwrap();
-        l.checkpoint(&id).await.unwrap();
 
         let copy = l.duplicate(&id).await.unwrap();
         assert_eq!((copy.name.as_str(), copy.mods.len()), ("Test (copie)", 1));
@@ -1257,7 +1427,6 @@ mod tests {
         let dir = l.store.game_dir(&copy.id);
         assert_eq!(fs::read_to_string(dir.join("UserData/mod.cfg")).unwrap(), "réglage");
         assert!(is_dir_link(&dir.join("Schedule I_Data")), "le jeu reste un lien, pas une copie");
-        assert!(l.history(&copy.id).unwrap().is_empty());
 
         fs::write(dir.join("Mods/A.dll"), "changé dans la copie").unwrap();
         assert_eq!(fs::read_to_string(original.join("Mods/A.dll")).unwrap(), "a");
@@ -1288,5 +1457,64 @@ mod tests {
         assert_eq!(report.findings.suspects[0].name, "Casse");
         l.stopped(&id, Exit { seconds: 3600, success: true });
         assert!(l.diagnose(&id).unwrap().serious(), "un mod non chargé reste à signaler");
+    }
+
+    fn placed(key: &str, kind: Kind, auto: bool) -> InstalledMod {
+        let mut m = local_mod(key, kind, vec![], true);
+        (m.key, m.source, m.auto) = (key.to_owned(), Source::Modrinth, auto);
+        m
+    }
+
+    #[tokio::test]
+    async fn iris_reste_tant_qu_un_shader_en_a_besoin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (l, id) = setup_for(tmp.path(), Game::MINECRAFT, Loader::Fabric);
+        let mut inst = l.store.load(&id).unwrap();
+        inst.mods = vec![placed("s1", Kind::Shader, false), placed("s2", Kind::Shader, false), placed(IRIS, Kind::Mod, true)];
+        l.store.save(&inst).unwrap();
+
+        assert_eq!(l.remove(&id, "s1").await.unwrap().len(), 1);
+        assert_eq!(l.remove(&id, "s2").await.unwrap().len(), 2, "le dernier shader emporte Iris");
+        assert!(l.store.load(&id).unwrap().mods.is_empty());
+    }
+
+    #[tokio::test]
+    async fn les_reglages_minecraft_sont_verifies_puis_ecrits_dans_le_profil() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (l, id) = setup_for(tmp.path(), Game::MINECRAFT, Loader::Fabric);
+        fs::create_dir_all(tmp.path().join("mc")).unwrap();
+        let good = McSettings { memory: 6144, width: Some(1280), height: Some(720), java_args: " -Xmx99G  -XX:+UseZGC ".into(), java_path: None };
+        for bad in [
+            McSettings { memory: 100, ..good.clone() },
+            McSettings { memory: u32::MAX, ..good.clone() },
+            McSettings { height: None, ..good.clone() },
+            McSettings { java_args: "a\nb".into(), ..good.clone() },
+            McSettings { java_path: Some("C:/Windows/notepad.exe".into()), ..good.clone() },
+        ] {
+            assert!(l.set_minecraft_settings(&id, bad.clone()).await.is_err(), "{bad:?}");
+        }
+
+        l.set_minecraft_settings(&id, good).await.unwrap();
+        let read = l.minecraft_settings(&id).unwrap().settings;
+        assert_eq!((read.memory, read.width, read.height, read.java_args.as_str()), (6144, Some(1280), Some(720), "-XX:+UseZGC"));
+    }
+
+    #[tokio::test]
+    async fn une_archive_7z_est_ajoutee_comme_un_zip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (l, id) = setup_for(tmp.path(), game("bomb-rush-cyberfunk"), Loader::BepInEx);
+        let archive = tmp.path().join("perso.7z");
+        let mut writer = sevenz_rust2::ArchiveWriter::create(&archive).unwrap();
+        for name in ["Perso/perso.cbb", "Perso/perso.json"] {
+            writer.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(name.as_bytes())).unwrap();
+        }
+        writer.finish().unwrap();
+
+        l.import(&id, &[archive]).await.unwrap();
+        let dir = l.store.game_dir(&id);
+        assert!(dir.join("BepInEx/config/CrewBoom/perso.cbb").is_file() && dir.join("BepInEx/config/CrewBoom/perso.json").is_file());
+        l.remove(&id, "local:perso.7z").await.unwrap();
+        assert!(!dir.join("BepInEx/config/CrewBoom/perso.cbb").exists());
+        assert!(fs::read_dir(l.store.cache()).map_or(true, |mut left| left.next().is_none()), "la conversion est effacée");
     }
 }

@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::files::write_atomic;
-use crate::model::Instance;
+use crate::model::{Instance, McSettings};
 use crate::net::Net;
 
 const MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -66,7 +66,7 @@ pub fn upsert_profile(mc_dir: &Path, inst: &Instance, game_dir: &Path) -> Result
             json!({
                 "created": now,
                 "icon": "Crafting_Table",
-                "javaArgs": "-Xmx4G -XX:+UseG1GC",
+                "javaArgs": format!("-Xmx4G {JAVA_ARGS}"),
                 "type": "custom",
             })
         });
@@ -74,7 +74,87 @@ pub fn upsert_profile(mc_dir: &Path, inst: &Instance, game_dir: &Path) -> Result
         entry["lastUsed"] = json!(now);
         entry["lastVersionId"] = json!(inst.version_id);
         entry["gameDir"] = json!(game_dir);
+        if let Some(settings) = &inst.minecraft {
+            apply(entry, settings);
+        }
     })
+}
+
+/// Arguments Java d'un profil neuf, hors mémoire.
+pub const JAVA_ARGS: &str = "-XX:+UseG1GC";
+const DEFAULT_MEMORY: u32 = 4096;
+
+fn apply(entry: &mut Value, s: &McSettings) {
+    let Some(entry) = entry.as_object_mut() else { return };
+    let memory = if s.memory % 1024 == 0 { format!("-Xmx{}G", s.memory / 1024) } else { format!("-Xmx{}M", s.memory) };
+    entry.insert("javaArgs".into(), json!(format!("{memory} {}", s.java_args).trim_end()));
+    match (s.width, s.height) {
+        (Some(width), Some(height)) => entry.insert("resolution".into(), json!({ "width": width, "height": height })),
+        _ => entry.shift_remove("resolution"),
+    };
+    match &s.java_path {
+        Some(path) => entry.insert("javaDir".into(), json!(path)),
+        None => entry.shift_remove("javaDir"),
+    };
+}
+
+/// Réglages en vigueur : ceux du profil, que le joueur a pu changer dans le launcher officiel.
+pub fn profile_settings(mc_dir: &Path, inst: &Instance) -> McSettings {
+    let profile = PROFILE_FILES.iter().find_map(|name| {
+        let raw = std::fs::read(mc_dir.join(name)).ok()?;
+        let doc: Value = serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw)).ok()?;
+        doc.get("profiles")?.get(profile_key(inst)).cloned()
+    });
+    let Some(profile) = profile else {
+        return inst.minecraft.clone().unwrap_or_else(|| McSettings {
+            memory: DEFAULT_MEMORY,
+            width: None,
+            height: None,
+            java_args: JAVA_ARGS.to_owned(),
+            java_path: None,
+        });
+    };
+    let mut memory = DEFAULT_MEMORY;
+    let mut others = vec![];
+    for arg in profile["javaArgs"].as_str().unwrap_or(JAVA_ARGS).split_whitespace() {
+        match arg.strip_prefix("-Xmx").and_then(megabytes) {
+            Some(mb) => memory = mb,
+            None => others.push(arg),
+        }
+    }
+    let size = |key: &str| profile["resolution"][key].as_u64().and_then(|n| u32::try_from(n).ok());
+    McSettings {
+        memory,
+        width: size("width"),
+        height: size("height"),
+        java_args: others.join(" "),
+        java_path: profile["javaDir"].as_str().map(str::to_owned),
+    }
+}
+
+/// « 4G », « 4096M » ou « 4194304K », en Mo.
+fn megabytes(value: &str) -> Option<u32> {
+    let (number, unit) = value.split_at(value.len().checked_sub(1)?);
+    match unit {
+        "g" | "G" => number.parse::<u32>().ok()?.checked_mul(1024),
+        "m" | "M" => number.parse().ok(),
+        "k" | "K" => number.parse::<u32>().ok().map(|k| k / 1024),
+        _ => None,
+    }
+}
+
+/// Mémoire de ce PC, en Mo.
+pub fn total_memory() -> u32 {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+        // SAFETY: structure locale dont la taille est renseignée, comme l'exige l'appel.
+        if unsafe { GlobalMemoryStatusEx(&mut status) }.is_ok() {
+            return u32::try_from(status.ullTotalPhys / (1024 * 1024)).unwrap_or(u32::MAX);
+        }
+    }
+    16 * 1024
 }
 
 pub fn remove_profile(mc_dir: &Path, inst: &Instance) -> Result<()> {
@@ -157,6 +237,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             last_played: None,
             mods: vec![],
+            minecraft: None,
         }
     }
 
@@ -192,5 +273,29 @@ mod tests {
         std::fs::write(&file, "{ cassé").unwrap();
         assert!(upsert_profile(tmp.path(), &instance(), Path::new("/jeu")).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ cassé");
+    }
+
+    #[test]
+    fn les_reglages_du_joueur_restent_tant_qu_il_n_en_choisit_pas() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut inst = instance();
+        upsert_profile(tmp.path(), &inst, Path::new("/jeu")).unwrap();
+        let fresh = profile_settings(tmp.path(), &inst);
+        assert_eq!((fresh.memory, fresh.java_args.as_str(), fresh.width), (4096, JAVA_ARGS, None));
+
+        // Réglé dans le launcher officiel : relu tel quel, et non écrasé.
+        let file = tmp.path().join(PROFILE_FILES[0]);
+        let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        doc["profiles"]["mz-abc"]["javaArgs"] = json!("-Xms1G -Xmx2500M");
+        std::fs::write(&file, doc.to_string()).unwrap();
+        upsert_profile(tmp.path(), &inst, Path::new("/jeu")).unwrap();
+        let kept = profile_settings(tmp.path(), &inst);
+        assert_eq!((kept.memory, kept.java_args.as_str()), (2500, "-Xms1G"));
+
+        inst.minecraft = Some(McSettings { memory: 8192, width: None, height: None, java_args: String::new(), java_path: None });
+        upsert_profile(tmp.path(), &inst, Path::new("/jeu")).unwrap();
+        let doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(doc["profiles"]["mz-abc"]["javaArgs"], "-Xmx8G");
+        assert!(doc["profiles"]["mz-abc"].get("resolution").is_none() && doc["profiles"]["mz-abc"].get("javaDir").is_none());
     }
 }

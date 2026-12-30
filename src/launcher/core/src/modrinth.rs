@@ -146,7 +146,7 @@ pub async fn search(net: &Net, inst: &Instance, kind: Kind, query: &str, sort: S
             other_backend: false,
         })
         .collect();
-    Ok(SearchPage { total: page.total_hits, items })
+    Ok(SearchPage { next: offset + limit, total: page.total_hits, items })
 }
 
 pub async fn projects(net: &Net, ids: &[String]) -> Result<Vec<Project>> {

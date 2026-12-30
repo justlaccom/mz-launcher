@@ -12,6 +12,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 flate2 = "1"
 futures-util = "0.3"
 image = { version = "0.25", default-features = false, features = ["ico", "png", "webp"] }
+md-5 = "0.10"
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "ppmd", "util"] }
+# En Rust et sans « unsafe » ; la bibliothèque C++ officielle ne se compile pas depuis Linux.
+rar-reader = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "stream", "http2", "charset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -24,8 +28,10 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 [target.'cfg(windows)'.dependencies]
 junction = "1"
 winreg = "0.55"
-windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_System_SystemInformation", "Win32_UI_Shell"] }
 
 [dev-dependencies]
 tempfile = "3"
+# Les tests écrivent des archives .7z ; l'application, elle, ne fait que les lire.
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress", "util"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }

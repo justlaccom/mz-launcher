@@ -19,7 +19,7 @@ type Props = {
 
 type Column = 'enabled' | 'name' | 'kind'
 const KIND: Record<Kind, string> = { mod: 'Mod', resourcepack: 'Pack de ressources', shader: 'Shader' }
-const SOURCE = { thunderstore: 'Thunderstore', modrinth: 'Modrinth', local: 'Fichier' }
+const SOURCE = { thunderstore: 'Thunderstore', gamebanana: 'GameBanana', modrinth: 'Modrinth', local: 'Fichier' }
 
 const compare: Record<Column, (a: InstalledMod, b: InstalledMod) => number> = {
   enabled: (a, b) => Number(b.enabled) - Number(a.enabled),
@@ -40,7 +40,7 @@ export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggl
   if (!mods.length)
     return (
       <div className="m-auto flex max-w-sm flex-col items-center gap-4 pb-16 text-center">
-        <p className="text-soft">Aucun mod installé. Choisis-en dans le catalogue, ou dépose ici un fichier {minecraft ? '.jar ou .zip' : '.zip ou .dll'}.</p>
+        <p className="text-soft">Aucun mod installé. Choisis-en dans le catalogue, ou dépose ici un fichier {minecraft ? '.jar ou .zip' : '.zip, .7z, .rar ou .dll'}.</p>
         <div className="flex gap-2">
           <Button look="primary" onClick={onCatalog}>Ouvrir le catalogue</Button>
           <Button onClick={onImport} disabled={locked}><FilePlus2 size={14} /> Choisir un fichier</Button>

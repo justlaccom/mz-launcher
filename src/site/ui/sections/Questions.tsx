@@ -15,7 +15,7 @@ export function Questions() {
           Pour chaque jeu Steam, nous avons installé le vrai chargeur et un vrai mod avec ses dépendances. Le lancement, lui, demande de posséder le jeu : il n'a été essayé qu'avec Schedule I. Si le tien ne démarre pas avec ses mods, <Link href={`${REPO}/issues`}>dis-le sur GitHub</Link>.
         </Question>
         <Question Icon={Stethoscope} q="Un mod fait planter mon jeu. Je fais quoi ?">
-          Après la partie, Mz Launcher lit le journal du chargeur et nomme les mods en cause, que tu peux désactiver d'un clic. Tu peux aussi revenir à la liste de mods d'avant ton dernier changement, ou essayer les nouveautés sur une copie de ton environnement.
+          Après la partie, Mz Launcher lit le journal du chargeur et nomme les mods en cause, que tu peux désactiver d'un clic. Tu peux aussi essayer les nouveautés sur une copie de ton environnement, sans toucher à celui qui marche.
         </Question>
         <Question Icon={Split} q="J'utilise déjà Vortex. Est-ce que tout va se mélanger ?">
           Non. Les mods déjà placés dans le dossier du jeu sont ignorés par Mz Launcher, et ceux de Mz Launcher ne sont jamais copiés dans ce dossier.
@@ -24,7 +24,7 @@ export function Questions() {
           Les jeux Steam rangent en général leurs sauvegardes dans un dossier Windows commun : tu les retrouves dans tous tes environnements. Fais-en une copie avant d'essayer un gros mod. Côté Minecraft, chaque environnement a ses propres mondes.
         </Question>
         <Question Icon={FilePlus2} q="Quels fichiers puis-je ajouter à la main ?">
-          Des fichiers .zip et .dll pour les jeux Steam, .jar et .zip pour Minecraft. Dépose-les dans la fenêtre : utile pour un mod trouvé sur Nexus Mods ou CurseForge.
+          Des fichiers .zip, .7z, .rar et .dll pour les jeux Steam, .jar et .zip pour Minecraft. Dépose-les dans la fenêtre : utile pour un mod trouvé sur Nexus Mods ou CurseForge. GameBanana, lui, s'installe directement depuis l'application, pour les jeux qui y ont des mods.
         </Question>
         <Question Icon={RefreshCw} q="Comment l'application se met-elle à jour ?">
           Elle cherche une nouvelle version au démarrage, puis toutes les cinq minutes. Quand il y en a une, un clic suffit : l'application se ferme, s'installe et se rouvre.

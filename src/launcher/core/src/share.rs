@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::files::write_atomic;
 use crate::model::{Game, InstalledMod, Instance, Loader, Source};
 
-const FORMAT: u32 = 1;
+/// 2 : des mods GameBanana, que les versions plus anciennes ne savent pas installer.
+const FORMAT: u32 = 2;
 /// Mille mods tiennent dans quelques centaines de Ko.
 const MAX_SIZE: u64 = 2 * 1024 * 1024;
 
@@ -42,12 +43,14 @@ impl Share {
             source: m.source,
             key: m.key.clone(),
             name: m.name.clone(),
-            version: m.version.clone(),
+            // Pour GameBanana, c'est le fichier choisi qui désigne la version.
+            version: m.file.map_or_else(|| m.version.clone(), |f| f.to_string()),
             enabled: m.enabled,
             auto: m.auto,
         };
+        let gamebanana = inst.mods.iter().any(|m| m.source == Source::GameBanana);
         Self {
-            mz_launcher: FORMAT,
+            mz_launcher: if gamebanana { FORMAT } else { 1 },
             name: inst.name.clone(),
             game: inst.game,
             loader: inst.loader,
@@ -79,10 +82,16 @@ impl Share {
             bail!("Ce fichier vient d'une version plus récente de Mz Launcher. Mets l'application à jour pour l'ouvrir.");
         }
         let share: Self = serde_json::from_slice(data).map_err(unreadable)?;
-        let source = if share.game == Game::MINECRAFT { Source::Modrinth } else { Source::Thunderstore };
-        let valid = plain(&share.loader_version)
-            && (share.game_version.is_empty() || plain(&share.game_version))
-            && share.mods.iter().all(|m| m.source == source && plain(&m.key) && (source == Source::Modrinth || plain(&m.version)));
+        let game = crate::unity::game(share.game);
+        let allowed = |m: &SharedMod| match m.source {
+            Source::Modrinth => game.is_none() && plain(&m.key),
+            Source::Thunderstore => game.is_some() && plain(&m.key) && plain(&m.version),
+            Source::GameBanana => {
+                game.is_some_and(|g| g.gamebanana.is_some()) && crate::gamebanana::parse_key(&m.key).is_some() && m.version.parse::<u64>().is_ok()
+            }
+            Source::Local => false,
+        };
+        let valid = plain(&share.loader_version) && (share.game_version.is_empty() || plain(&share.game_version)) && share.mods.iter().all(allowed);
         ensure!(valid, "Ce fichier contient des valeurs refusées");
         Ok(share)
     }
@@ -127,7 +136,21 @@ mod tests {
 
     #[test]
     fn un_format_plus_recent_demande_une_mise_a_jour() {
-        let e = Share::parse(&file(|v| v["mz_launcher"] = json!(2))).unwrap_err().to_string();
+        let e = Share::parse(&file(|v| v["mz_launcher"] = json!(3))).unwrap_err().to_string();
         assert!(e.contains("plus récente"), "{e}");
+    }
+
+    #[test]
+    fn les_mods_gamebanana_ne_passent_que_pour_un_jeu_qui_en_a() {
+        let change = |game: &'static str| {
+            file(move |v| {
+                v["mz_launcher"] = json!(2);
+                v["game"] = json!(game);
+                v["mods"] = json!([{ "source": "gamebanana", "key": "gamebanana.12", "name": "Perso", "version": "34", "enabled": true }]);
+            })
+        };
+        assert!(Share::parse(&change("bomb-rush-cyberfunk")).is_ok());
+        assert!(Share::parse(&change("peak")).is_err());
+        assert!(Share::parse(&file(|v| v["mods"][0] = json!({ "source": "gamebanana", "key": "Zehs-REPOLib", "name": "x", "version": "34", "enabled": true }))).is_err());
     }
 }

@@ -11,6 +11,7 @@ use crate::model::{OnProgress, Progress};
 #[derive(Debug, Clone)]
 pub enum Checksum {
     None,
+    Md5(String),
     Sha1(String),
     Sha256(String),
     Sha512(String),
@@ -115,6 +116,7 @@ fn unreachable_host(url: &str) -> String {
 
 enum Hash {
     None,
+    Md5(md5::Md5),
     Sha1(sha1::Sha1),
     Sha256(sha2::Sha256),
     Sha512(sha2::Sha512),
@@ -124,6 +126,7 @@ impl Hash {
     fn new(sum: &Checksum) -> Self {
         match sum {
             Checksum::None => Hash::None,
+            Checksum::Md5(_) => Hash::Md5(Default::default()),
             Checksum::Sha1(_) => Hash::Sha1(Default::default()),
             Checksum::Sha256(_) => Hash::Sha256(Default::default()),
             Checksum::Sha512(_) => Hash::Sha512(Default::default()),
@@ -132,6 +135,7 @@ impl Hash {
     fn update(&mut self, data: &[u8]) {
         match self {
             Hash::None => {}
+            Hash::Md5(h) => h.update(data),
             Hash::Sha1(h) => h.update(data),
             Hash::Sha256(h) => h.update(data),
             Hash::Sha512(h) => h.update(data),
@@ -140,6 +144,7 @@ impl Hash {
     fn matches(self, sum: &Checksum) -> bool {
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         match (self, sum) {
+            (Hash::Md5(h), Checksum::Md5(s)) => hex(&h.finalize()).eq_ignore_ascii_case(s.trim()),
             (Hash::Sha1(h), Checksum::Sha1(s)) => hex(&h.finalize()).eq_ignore_ascii_case(s.trim()),
             (Hash::Sha256(h), Checksum::Sha256(s)) => hex(&h.finalize()).eq_ignore_ascii_case(s.trim()),
             (Hash::Sha512(h), Checksum::Sha512(s)) => hex(&h.finalize()).eq_ignore_ascii_case(s.trim()),

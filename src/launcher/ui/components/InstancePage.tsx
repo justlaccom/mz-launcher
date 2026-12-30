@@ -1,13 +1,12 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { FilePlus2, History as Back, Package, Play, RefreshCw, Search, Settings2, Stethoscope } from 'lucide-react'
+import { FilePlus2, Package, Play, RefreshCw, Search, Settings2, Stethoscope } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, detail, plural, some, type AppState, type InstalledMod, type Instance, type Kind, type Progress } from '../api'
 import type { Tab } from '../menu'
 import { Catalog } from './Catalog'
 import { Diagnostic } from './Diagnostic'
-import { History } from './History'
 import { Installed } from './Installed'
 import { InstanceSettings } from './InstanceSettings'
 import { Button, LinkButton, Notice } from './kit'
@@ -58,8 +57,9 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
   const importFiles = useCallback(async (paths: string[]) => {
     if (!paths.length) return
     try {
-      const names = await api.importFiles(id, paths)
+      const { names, notes } = await api.importFiles(id, paths)
       notify(`${names.join(', ')} ajouté`)
+      notes.forEach((note) => notify(note, true))
       setTab('mods')
     } catch (e) {
       notify(String(e), true)
@@ -78,14 +78,15 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
     return () => void stop.then((f) => f())
   }, [])
 
-  async function install(item: { key: string; name: string }, kind: Kind, verb = 'installé', checkpoint = true) {
+  async function install(item: { key: string; name: string }, kind: Kind, verb = 'installé', file?: number) {
     const task = taskId(item.key)
     setTask(task, { task, label: item.name, ratio: null })
     try {
-      const { names, missing } = await api.install(id, item.key, kind, task, checkpoint)
+      const { names, missing, notes } = await api.install(id, item.key, kind, task, file)
       const extra = names.length - 1
       notify(extra ? `${item.name} ${verb}, avec ${plural(extra, 'dépendance')}` : `${item.name} ${verb}`)
       if (missing.length) notify(`Thunderstore ne propose plus ${plural(missing.length, 'mod')} de ce pack : ${some(missing)}. Le reste est installé.`, true)
+      notes.forEach((note) => notify(note, true))
       setUpdates(({ [item.key]: _, ...rest }) => rest)
     } catch (e) {
       notify(String(e), true)
@@ -95,8 +96,7 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
   }
 
   async function update(list: InstalledMod[]) {
-    // Un seul retour en arrière pour tout le lot.
-    for (const [i, m] of list.entries()) await install(m, m.kind, 'mis à jour', i === 0)
+    for (const m of list) await install(m, m.kind, 'mis à jour')
   }
 
   async function toggle(m: InstalledMod, enabled: boolean) {
@@ -118,7 +118,7 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
   }
 
   async function pickFiles() {
-    const extensions = instance.game === 'minecraft' ? ['jar', 'zip'] : ['zip', 'dll']
+    const extensions = instance.game === 'minecraft' ? ['jar', 'zip'] : ['zip', '7z', 'rar', 'dll']
     const paths = await open({ multiple: true, filters: [{ name: 'Mods', extensions }] })
     if (paths) importFiles(paths)
   }
@@ -130,15 +130,12 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
   const sections: Section<Tab>[] = [
     { id: 'mods', label: 'Mods', icon: Package, count: mods.length },
     { id: 'catalog', label: 'Catalogue', icon: Search },
-    { id: 'history', label: 'Historique', icon: Back },
     { id: 'diagnostic', label: 'Diagnostic', icon: Stethoscope },
     { id: 'settings', label: 'Paramètres', icon: Settings2 },
   ]
-  const source = instance.game === 'minecraft' ? 'Modrinth' : 'Thunderstore'
   const titles: Record<Tab, [string, string]> = {
     mods: ['Mods', detail(instance)],
-    catalog: ['Catalogue', `Le contenu de ${source} compatible avec cet environnement.`],
-    history: ['Historique', 'La liste des mods avant chaque changement. Les réglages des mods ne changent pas.'],
+    catalog: ['Catalogue', 'Les mods pour cet environnement, source par source.'],
     diagnostic: ['Pourquoi ça plante', 'Ce que dit le journal de la dernière partie.'],
     settings: ['Paramètres', detail(instance)],
   }
@@ -178,9 +175,8 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
     >
       {running && tab !== 'settings' && <Notice className="mx-5 mt-4">Ferme le jeu pour modifier les mods de cet environnement.</Notice>}
       {tab === 'mods' && <Installed instance={instance} updates={updates} taskOf={taskOf} locked={locked} onUpdate={(m) => update([m])} onToggle={toggle} onRemove={removeMod} onImport={pickFiles} onCatalog={() => setTab('catalog')} />}
-      {tab === 'catalog' && <Catalog instance={instance} taskOf={taskOf} locked={locked} onInstall={install} />}
-      {tab === 'history' && <History instance={instance} locked={locked} notify={notify} onRestored={(i) => { setInstance(i); setUpdates({}); reload() }} />}
-      {tab === 'diagnostic' && <Diagnostic instance={instance} running={running} notify={notify} onToggle={toggle} onHistory={() => setTab('history')} />}
+      {tab === 'catalog' && <Catalog instance={instance} taskOf={taskOf} locked={locked} notify={notify} onImport={pickFiles} onInstall={(item, kind, file) => install(item, kind, 'installé', file)} />}
+      {tab === 'diagnostic' && <Diagnostic instance={instance} running={running} notify={notify} onToggle={toggle} />}
       {tab === 'settings' && <InstanceSettings instance={instance} locked={locked} notify={notify} onRenamed={reload} onDuplicate={() => onDuplicate(instance)} onShortcut={() => onShortcut(instance)} onDeleted={() => { refresh(); onDeleted() }} />}
       {dropping && <div className="absolute inset-2 z-30 grid place-content-center rounded border-2 border-dashed border-accent bg-panel/95 text-base font-semibold">Dépose tes mods ici</div>}
     </Page>

@@ -9,7 +9,9 @@ export type Sort = 'relevance' | 'downloads' | 'updated'
 
 export type InstalledMod = {
   key: string
-  source: 'thunderstore' | 'modrinth' | 'local'
+  /** Fichier choisi sur GameBanana. */
+  file?: number
+  source: 'thunderstore' | 'gamebanana' | 'modrinth' | 'local'
   kind: Kind
   name: string
   version: string
@@ -60,8 +62,19 @@ export type SearchItem = {
   other_backend: boolean
 }
 
-/** État des mods gardé avant un changement. */
-export type Snapshot = { id: string; date: string; mods: InstalledMod[] }
+/** Un fichier d'un mod GameBanana, qui peut en proposer plusieurs. */
+export type ModFile = { id: number; name: string; description: string; size: number; date: string }
+
+export type Installed = { names: string[]; missing: string[]; notes: string[] }
+
+export type MinecraftSettings = {
+  /** En Mo. */
+  memory: number
+  width: number | null
+  height: number | null
+  java_args: string
+  java_path: string | null
+}
 
 export type Diagnosis = {
   analyzed: boolean
@@ -83,11 +96,14 @@ export const api = {
   open: (id: string) => invoke<Instance>('open_instance', { id }),
   rename: (id: string, name: string) => invoke<Instance>('rename_instance', { id, name }),
   remove: (id: string) => invoke<void>('delete_instance', { id }),
-  search: (id: string, query: string, kind: Kind, sort: Sort, offset: number) =>
-    invoke<{ total: number; items: SearchItem[] }>('search_mods', { id, query, kind, sort, offset }),
-  install: (id: string, key: string, kind: Kind, task: string, checkpoint: boolean) =>
-    invoke<{ names: string[]; missing: string[] }>('install_mod', { id, key, kind, task, checkpoint }),
-  importFiles: (id: string, paths: string[]) => invoke<string[]>('import_files', { id, paths }),
+  search: (id: string, query: string, kind: Kind, sort: Sort, offset: number, gamebanana: boolean) =>
+    invoke<{ total: number; next: number; items: SearchItem[] }>('search_mods', { id, query, kind, sort, offset, gamebanana }),
+  install: (id: string, key: string, kind: Kind, task: string, file?: number) =>
+    invoke<Installed>('install_mod', { id, key, kind, task, file }),
+  gamebananaFiles: (id: string, key: string) => invoke<ModFile[]>('gamebanana_files', { id, key }),
+  minecraftSettings: (id: string) => invoke<MinecraftSettings & { max_memory: number }>('minecraft_settings', { id }),
+  setMinecraftSettings: (id: string, settings: MinecraftSettings) => invoke<void>('set_minecraft_settings', { id, settings }),
+  importFiles: (id: string, paths: string[]) => invoke<Installed>('import_files', { id, paths }),
   setEnabled: (id: string, key: string, enabled: boolean) => invoke<Instance>('set_enabled', { id, key, enabled }),
   removeMod: (id: string, key: string) => invoke<string[]>('remove_mod', { id, key }),
   updates: (id: string) => invoke<{ key: string; version: string }[]>('check_updates', { id }),
@@ -101,8 +117,6 @@ export const api = {
   newerRelease: () => invoke<Release | null>('newer_release'),
   installUpdate: (task: string) => invoke<void>('install_update', { task }),
   duplicate: (id: string) => invoke<Instance>('duplicate_instance', { id }),
-  history: (id: string) => invoke<Snapshot[]>('history', { id }),
-  restore: (id: string, snapshot: string) => invoke<Instance>('restore', { id, snapshot }),
   diagnose: (id: string) => invoke<Diagnosis>('diagnose', { id }),
   openLog: (id: string) => invoke<void>('open_log', { id }),
   shortcut: (id: string) => invoke<string>('create_shortcut', { id }),
@@ -125,12 +139,15 @@ type GameInfo = {
   cover?: string
   /** Jeu installé par Steam : son exécutable, l'unique chargeur utilisé pour ses mods, et si on a pu le lancer pour de vrai. */
   steam?: { exe: string; loader: Loader; tested: boolean }
+  /** Numéro du jeu chez GameBanana et nom chez Nexus Mods, quand ils ont des mods. */
+  gamebanana?: number
+  nexus?: string
 }
 
 const fromSteam = steamGames.map((g): [Game, GameInfo] => {
   // Logo et affiche officiels, hébergés par Thunderstore.
   const base = `https://gcdn.thunderstore.io/assets/${g.community}/${g.community}`
-  return [g.id, { name: g.name, logo: `${base}-icon-192x192.webp`, cover: `${base}-cover-360x480.webp`, steam: { exe: g.exe, loader: g.loader as Loader, tested: !!g.tested } }]
+  return [g.id, { name: g.name, logo: `${base}-icon-192x192.webp`, cover: `${base}-cover-360x480.webp`, steam: { exe: g.exe, loader: g.loader as Loader, tested: !!g.tested }, gamebanana: g.gamebanana, nexus: g.nexus }]
 })
 
 /** Du plus au moins fourni en mods, après les deux premiers jeux de l'application. */

@@ -1,9 +1,10 @@
 //! Cœur de Mz Launcher : création d'environnements, chargeurs de mods et catalogues.
 //! Ce crate ne dépend pas de Tauri, ce qui permet de le tester seul.
 
+pub mod archive;
 pub mod diagnose;
 pub mod files;
-pub mod history;
+pub mod gamebanana;
 pub mod java;
 pub mod loaders;
 pub mod minecraft;
@@ -21,4 +22,4 @@ pub mod update;
 
 mod launcher;
 
-pub use launcher::{Diagnosis, Exit, Launcher};
+pub use launcher::{Diagnosis, Exit, Launcher, MinecraftSettings};

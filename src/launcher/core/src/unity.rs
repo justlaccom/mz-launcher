@@ -24,6 +24,9 @@ pub struct UnityGame {
     /// Chargeur à prendre à la place si la version installée du jeu est en Mono.
     #[serde(default)]
     mono_package: Option<&'static str>,
+    /// Numéro du jeu chez GameBanana, quand il y a des mods.
+    #[serde(default)]
+    pub gamebanana: Option<u32>,
 }
 
 /// Un catalogue léger qui propose le BepInEx commun, pour les jeux dont le catalogue ne l'a pas.

@@ -1,8 +1,10 @@
 import { Copy, FolderOpen, MonitorDown, Share2 } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api, GAMES, LOADERS, type Instance } from '../api'
 import { shareInstance } from '../share'
 import { Button, Dialog, field } from './kit'
+import { MinecraftSettings } from './MinecraftSettings'
+import { Row } from './Row'
 
 type Props = {
   instance: Instance
@@ -43,6 +45,7 @@ export function InstanceSettings({ instance, locked, notify, onRenamed, onDuplic
         {instance.game === 'schedule1' && instance.backend && <span className="text-soft"> (version {instance.backend === 'mono' ? 'Mono' : 'IL2CPP'})</span>}
       </Row>
       <Row title="Chargeur de mods">{LOADERS[instance.loader]} {instance.loader_version}</Row>
+      {minecraft && <MinecraftSettings instance={instance} notify={notify} />}
       <Row title="Dossier" help={minecraft ? 'Mods, réglages et mondes de cet environnement.' : 'Mods et réglages de cet environnement.'}>
         <Button onClick={() => api.openFolder(instance.id).catch((e) => notify(String(e), true))}><FolderOpen size={14} /> Ouvrir le dossier</Button>
       </Row>
@@ -59,18 +62,6 @@ export function InstanceSettings({ instance, locked, notify, onRenamed, onDuplic
         <Button look="danger" disabled={locked} onClick={() => setConfirming(true)}>Supprimer l'environnement</Button>
       </Row>
       {confirming && <Delete instance={instance} onClose={() => setConfirming(false)} onDone={() => { notify(`« ${instance.name} » supprimé`); onDeleted() }} />}
-    </div>
-  )
-}
-
-function Row({ title, help, children }: { title: string; help?: string; children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-[minmax(150px,240px)_1fr] items-center gap-6 border-b border-line py-4">
-      <div>
-        <h2 className="font-semibold">{title}</h2>
-        {help && <p className="mt-0.5 text-xs text-soft">{help}</p>}
-      </div>
-      <div className="select-text">{children}</div>
     </div>
   )
 }

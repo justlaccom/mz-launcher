@@ -2,6 +2,14 @@
 
 La section de chaque version est publiée sur GitHub et affichée dans la fenêtre de mise à jour de l'application.
 
+## 0.5.3
+
+- Plusieurs sources de mods par jeu : GameBanana s'installe depuis l'application (20 jeux), Nexus Mods (75 jeux) et CurseForge (Minecraft) s'ouvrent sur leur site et le fichier téléchargé se dépose dans la fenêtre.
+- Les archives .7z et .rar s'ajoutent comme les .zip.
+- Minecraft : Iris (Oculus avec Forge) s'installe avec le premier shader.
+- Minecraft : mémoire, taille de la fenêtre, arguments Java et version de Java se règlent dans les paramètres de l'environnement.
+- L'onglet Historique est retiré.
+
 ## 0.5.2
 
 - Mz Launcher compte ses lancements : sa version et ton système sont envoyés à l'ouverture, sans identifiant ni cookie. Tu peux le couper dans « À propos ».

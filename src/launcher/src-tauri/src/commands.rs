@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use mz_core::gamebanana::Choice;
 use mz_core::model::*;
 use mz_core::share::Share;
-use mz_core::history::Snapshot;
-use mz_core::{minecraft, update, Diagnosis, Exit, Launcher};
+use mz_core::{minecraft, update, Diagnosis, Exit, Launcher, MinecraftSettings};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -106,16 +106,6 @@ pub async fn duplicate_instance(l: App<'_>, id: String) -> Res<Instance> {
 }
 
 #[tauri::command]
-pub async fn history(l: App<'_>, id: String) -> Res<Vec<Snapshot>> {
-    l.history(&id).map_err(text)
-}
-
-#[tauri::command]
-pub async fn restore(l: App<'_>, id: String, snapshot: String) -> Res<Instance> {
-    l.restore(&id, &snapshot).await.map_err(text)
-}
-
-#[tauri::command]
 pub async fn diagnose(l: App<'_>, id: String) -> Res<Diagnosis> {
     let launcher = l.inner().clone();
     tauri::async_runtime::spawn_blocking(move || launcher.diagnose(&id)).await.map_err(|e| e.to_string())?.map_err(text)
@@ -150,22 +140,35 @@ pub fn take_requested(requested: State<'_, Requested>) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn search_mods(l: App<'_>, id: String, query: String, kind: Kind, sort: Sort, offset: usize) -> Res<SearchPage> {
+pub async fn search_mods(l: App<'_>, id: String, query: String, kind: Kind, sort: Sort, offset: usize, gamebanana: bool) -> Res<SearchPage> {
+    if gamebanana {
+        return l.search_gamebanana(&id, &query, sort, offset).await.map_err(text);
+    }
     l.search(&id, &query, kind, sort, offset).await.map_err(text)
 }
 
-/// `checkpoint` : garder l'état actuel avant ; faux pour la suite d'un lot, qui n'en garde qu'un.
 #[tauri::command]
-pub async fn install_mod(app: AppHandle, l: App<'_>, id: String, key: String, kind: Kind, task: String, checkpoint: bool) -> Res<Installed> {
-    if checkpoint {
-        l.checkpoint(&id).await.map_err(text)?;
-    }
-    l.install(&id, &key, kind, &reporter(app, task)).await.map_err(text)
+pub async fn gamebanana_files(l: App<'_>, id: String, key: String) -> Res<Vec<Choice>> {
+    l.gamebanana_files(&id, &key).await.map_err(text)
 }
 
 #[tauri::command]
-pub async fn import_files(l: App<'_>, id: String, paths: Vec<PathBuf>) -> Res<Vec<String>> {
-    l.checkpoint(&id).await.map_err(text)?;
+pub async fn minecraft_settings(l: App<'_>, id: String) -> Res<MinecraftSettings> {
+    l.minecraft_settings(&id).map_err(text)
+}
+
+#[tauri::command]
+pub async fn set_minecraft_settings(l: App<'_>, id: String, settings: McSettings) -> Res<()> {
+    l.set_minecraft_settings(&id, settings).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn install_mod(app: AppHandle, l: App<'_>, id: String, key: String, file: Option<u64>, kind: Kind, task: String) -> Res<Installed> {
+    l.install_file(&id, &key, file, kind, &reporter(app, task)).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn import_files(l: App<'_>, id: String, paths: Vec<PathBuf>) -> Res<Installed> {
     l.import(&id, &paths).await.map_err(text)
 }
 
@@ -176,7 +179,6 @@ pub async fn set_enabled(l: App<'_>, id: String, key: String, enabled: bool) -> 
 
 #[tauri::command]
 pub async fn remove_mod(l: App<'_>, id: String, key: String) -> Res<Vec<String>> {
-    l.checkpoint(&id).await.map_err(text)?;
     l.remove(&id, &key).await.map_err(text)
 }
 

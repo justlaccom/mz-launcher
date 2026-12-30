@@ -40,7 +40,7 @@ export function defaultMenu(e: MouseEvent) {
   ])
 }
 
-export type Tab = 'mods' | 'catalog' | 'history' | 'diagnostic' | 'settings'
+export type Tab = 'mods' | 'catalog' | 'diagnostic' | 'settings'
 export type OpenInstance = (id: string, tab?: Tab) => void
 export type InstanceActions = {
   state: AppState

@@ -99,13 +99,14 @@ impl Kind {
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Thunderstore,
+    GameBanana,
     Modrinth,
     Local,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstalledMod {
-    /// Identifiant stable : « Auteur-Nom » (Thunderstore), id de projet (Modrinth) ou « local:fichier ».
+    /// Identifiant stable : « Auteur-Nom » (Thunderstore), « gamebanana.123 », id de projet (Modrinth) ou « local:fichier ».
     pub key: String,
     pub source: Source,
     pub kind: Kind,
@@ -123,6 +124,9 @@ pub struct InstalledMod {
     pub auto: bool,
     #[serde(default)]
     pub deps: Vec<String>,
+    /// Fichier choisi sur GameBanana, où un mod peut en proposer plusieurs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -145,6 +149,26 @@ pub struct Instance {
     pub last_played: Option<chrono::DateTime<chrono::Utc>>,
     #[serde(default)]
     pub mods: Vec<InstalledMod>,
+    /// Réglages du profil Minecraft. Absents : ceux du launcher officiel sont laissés tels quels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minecraft: Option<McSettings>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McSettings {
+    /// Mémoire donnée au jeu, en Mo.
+    pub memory: u32,
+    /// Taille de la fenêtre ; absente : celle de Minecraft.
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    /// Autres arguments Java, sans la mémoire.
+    #[serde(default)]
+    pub java_args: String,
+    /// Java à utiliser ; absent : celui que fournit le launcher officiel.
+    #[serde(default)]
+    pub java_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -188,6 +212,8 @@ pub struct SearchItem {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SearchPage {
+    /// Position à demander pour la page suivante.
+    pub next: usize,
     pub total: u64,
     pub items: Vec<SearchItem>,
 }
@@ -206,6 +232,8 @@ pub struct Installed {
     pub names: Vec<String>,
     /// Mods d'un pack que Thunderstore ne propose plus, donc non installés.
     pub missing: Vec<String>,
+    /// Ce que le joueur doit savoir : une dépendance à aller chercher, un shader sans moteur.
+    pub notes: Vec<String>,
 }
 
 /// Résultat de l'ouverture d'un environnement partagé.

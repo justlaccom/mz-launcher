@@ -8,10 +8,9 @@ type Props = {
   running: boolean
   notify: (text: string, error?: boolean) => void
   onToggle: (mod: InstalledMod, enabled: boolean) => void
-  onHistory: () => void
 }
 
-export function Diagnostic({ instance, running, notify, onToggle, onHistory }: Props) {
+export function Diagnostic({ instance, running, notify, onToggle }: Props) {
   const [report, setReport] = useState<Diagnosis | null>(null)
   const { id } = instance
 
@@ -37,8 +36,7 @@ export function Diagnostic({ instance, running, notify, onToggle, onHistory }: P
       {running && <Notice className="mb-4">La partie est en cours. Le diagnostic est relu quand le jeu se ferme.</Notice>}
       {closedFast && (
         <Notice className="mb-4">
-          Le jeu s'est fermé après {plural(exit.seconds, 'seconde')}. Si ce n'est pas toi qui l'as fermé, désactive les mods ajoutés récemment ou{' '}
-          <button type="button" onClick={onHistory} className="font-semibold text-accent hover:underline">reviens en arrière</button>.
+          Le jeu s'est fermé après {plural(exit.seconds, 'seconde')}. Si ce n'est pas toi qui l'as fermé, désactive les mods ajoutés récemment.
         </Notice>
       )}
       {!report.analyzed ? (

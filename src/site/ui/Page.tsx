@@ -40,7 +40,7 @@ export function Page() {
       </main>
       <footer className="border-t border-line">
         <div className={`${wrap} flex flex-wrap justify-between gap-x-10 gap-y-3 py-8 text-sm text-soft`}>
-          <p className="max-w-xl">Projet indépendant, sans lien avec les éditeurs des jeux, Valve, Thunderstore ou Modrinth. Les affiches et les mods appartiennent à leurs auteurs.</p>
+          <p className="max-w-xl">Projet indépendant, sans lien avec les éditeurs des jeux, Valve, Thunderstore, Modrinth, GameBanana, Nexus Mods ou CurseForge. Les affiches et les mods appartiennent à leurs auteurs.</p>
           <nav aria-label="Liens du projet" className="flex gap-6">
             <Link href={REPO}><Github aria-hidden="true" className="mr-1.5 inline size-4 align-[-0.15em]" />Code source</Link>
             <Link href={`${REPO}/issues`}><Bug aria-hidden="true" className="mr-1.5 inline size-4 align-[-0.15em]" />Signaler un problème</Link>
