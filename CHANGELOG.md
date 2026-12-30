@@ -2,6 +2,20 @@
 
 La section de chaque version est publiée sur GitHub et affichée dans la fenêtre de mise à jour de l'application.
 
+## 0.5.6
+
+- Chaque langue a son drapeau.
+- Nouveaux menus déroulants pour le clic droit, les listes et la langue, à la place de ceux de Windows.
+- Les barres de défilement n'ont plus les flèches de Windows.
+- Le site mz.laccom.net existe aussi dans les 16 langues.
+
+<!-- en -->
+
+- Every language now has its flag.
+- New drop-down menus for right-clicks, lists and the language choice, instead of the Windows ones.
+- Scrollbars no longer show the Windows arrows.
+- The website mz.laccom.net is also available in all 16 languages.
+
 ## 0.5.5
 
 - L'application est disponible en 16 langues : français, anglais, espagnol, portugais du Brésil, allemand, italien, néerlandais, polonais, turc, russe, arabe, hindi, indonésien, chinois simplifié, japonais et coréen. Elle suit la langue de Windows, et se change avec le globe en bas à gauche.

@@ -14,6 +14,9 @@
   --color-warn: #e3a53f;
   --color-danger: #c93c48;
   --color-alert: #ff8d96;
+  /* Les menus déroulants, et la ligne survolée. */
+  --color-menu: #111214;
+  --color-pick: #3b69c4;
 }
 
 @layer base {
@@ -25,9 +28,23 @@
     color: var(--color-ink);
     font-family: var(--font-sans);
   }
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: #45484f transparent;
+  /* Une barre de défilement discrète, sans les flèches de Windows. */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    border-radius: 4px;
+    background: #45484f;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #5a5e66;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: #45484f transparent;
+    }
   }
   :focus-visible {
     outline: 2px solid var(--color-accent);

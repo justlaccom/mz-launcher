@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { api, GAMES, isReady, LOADERS, sortedGames, type AppState, type Game, type Instance, type Loader, type Progress } from '../api'
 import { t } from '../i18n'
 import { GameLogo } from './GameArt'
-import { Button, Dialog, field, LinkButton, Notice, ProgressBar, Segmented } from './kit'
+import { Button, Dialog, field, LinkButton, Notice, ProgressBar, Segmented, Select } from './kit'
 
 const MC_LOADERS: Loader[] = ['fabric', 'neoforge', 'forge', 'quilt']
 const TASK = 'create'
@@ -83,18 +83,17 @@ export function CreateDialog({ state, initialGame, progress, onClose, onCreated,
               {loader === 'fabric' && <p className="mt-1.5 text-soft">{t('Fabric API, nécessaire à presque tous les mods Fabric, est installée avec.')}</p>}
             </div>
           )}
-          <label className="block">
-            <span className={title}>{t('Version de {0}', steam ? LOADERS[loader] : 'Minecraft')}</span>
-            <select value={version} onChange={(e) => setVersion(e.target.value)} disabled={!versions.length} className={field}>
-              {!versions.length && <option value="">{error ? t('Versions indisponibles') : t('Chargement des versions')}</option>}
-              {versions.map((v, i) => (
-                <option key={v} value={v}>
-                  {v}
-                  {i === 0 && ` (${t('la plus récente')})`}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div>
+            <p className={title}>{t('Version de {0}', steam ? LOADERS[loader] : 'Minecraft')}</p>
+            <Select
+              label={t('Version de {0}', steam ? LOADERS[loader] : 'Minecraft')}
+              value={version}
+              onChange={setVersion}
+              disabled={!versions.length}
+              placeholder={error ? t('Versions indisponibles') : t('Chargement des versions')}
+              options={versions.map((v, i) => [v, i === 0 ? `${v} (${t('la plus récente')})` : v])}
+            />
+          </div>
           {missingGame && (
             <Notice>
               {t("{0} n'a pas été trouvé dans tes bibliothèques Steam.", gameName)} <LinkButton onClick={onGames}>{t('Indiquer son dossier')}</LinkButton>

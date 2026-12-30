@@ -1,11 +1,12 @@
 import type { AnchorHTMLAttributes, ReactNode } from 'react'
 import { icon, type Mod } from './games'
+import { t } from './i18n'
 
 export const REPO = 'https://github.com/justlaccom/mz-launcher'
 export const SETUP = `${REPO}/releases/latest/download/MzLauncher-Setup.exe`
 export const wrap = 'mx-auto w-full max-w-7xl px-5 sm:px-8'
 
-export function Download({ className = '', children = 'Télécharger pour Windows', ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) {
+export function Download({ className = '', children = t('Télécharger pour Windows'), ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) {
   return (
     <a href={SETUP} className={`download inline-flex items-center gap-3 rounded-md bg-ink px-6 py-3.5 font-semibold text-ground ${className}`} {...props}>
       <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4 overflow-visible">

@@ -6,6 +6,7 @@ import { CreateDialog } from './components/CreateDialog'
 import { Home, type HomeSection } from './components/Home'
 import { ImportDialog } from './components/ImportDialog'
 import { InstancePage } from './components/InstancePage'
+import { MenuHost } from './components/Menu'
 import { Rail } from './components/Rail'
 import { UpdateDialog } from './components/UpdateDialog'
 import { say, t, tn } from './i18n'
@@ -209,6 +210,8 @@ export function App() {
       {release && release.version !== skipped && (
         <UpdateDialog release={release} current={state.version} playing={state.running.length > 0} progress={tasks.update} setTask={setTask} onSkip={() => setSkipped(release.version)} />
       )}
+
+      <MenuHost />
 
       <div aria-live="polite" className="pointer-events-none fixed end-4 bottom-4 z-50 flex w-80 flex-col gap-2">
         {toasts.map((toast) => (

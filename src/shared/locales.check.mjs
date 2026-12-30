@@ -1,12 +1,12 @@
-// Vérifie que chaque phrase de l'application est traduite dans toutes les langues de `ui/locales`.
-// `node locales.check.mjs --list` affiche les phrases à traduire.
-import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// Vérifie que chaque phrase de l'application ou du site est traduite dans toutes les langues de `ui/locales`.
+// À lancer depuis le dossier du projet ; `node ../shared/locales.check.mjs --list` affiche les phrases à traduire.
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
-const root = dirname(fileURLToPath(import.meta.url))
+const root = process.cwd()
+// Le site n'a pas de code Rust.
 const files = (dir, ext) =>
-  readdirSync(join(root, dir), { withFileTypes: true, recursive: true })
+  !existsSync(join(root, dir)) ? [] : readdirSync(join(root, dir), { withFileTypes: true, recursive: true })
     .filter((f) => f.isFile() && ext.test(f.name) && f.name !== 'tr.rs')
     .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))
 
@@ -28,7 +28,7 @@ if (process.argv.includes('--list')) {
   process.exit(0)
 }
 
-const holes = (text) => [...new Set(text.match(/\{\d+\}/g) ?? [])].sort().join()
+const holes = (text) => [...new Set(text.match(/\{\d+\}|<\/?a>/g) ?? [])].sort().join()
 const problems = []
 for (const file of readdirSync(join(root, 'ui/locales'))) {
   const code = file.replace('.json', '')

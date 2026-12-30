@@ -16,7 +16,7 @@ const steam: Game[] = list.map((g) => ({
 /** Même ordre que dans l'application : ses deux premiers jeux, puis du plus au moins fourni en mods. */
 export const GAMES: Game[] = [
   steam[0],
-  { id: 'minecraft', name: 'Minecraft', loader: 'Quatre chargeurs au choix', mods: 'https://modrinth.com/mods' },
+  { id: 'minecraft', name: 'Minecraft', loader: '', mods: 'https://modrinth.com/mods' },
   ...steam.slice(1),
 ]
 

@@ -1,10 +1,10 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { Check, ChevronDown, ExternalLink, FilePlus2 } from 'lucide-react'
+import { Check, ChevronDown, Download, ExternalLink, FilePlus2, History, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, GAMES, kinds, type Instance, type Kind, type Progress, type SearchItem, type Sort } from '../api'
 import { say, t, tn } from '../i18n'
 import { showMenu } from '../menu'
-import { Button, field, IconButton, ModIcon, Notice, SearchField, Segmented, Table, td, th } from './kit'
+import { Button, IconButton, ModIcon, Notice, SearchField, Segmented, Select, Table, td, th } from './kit'
 import { compact, day, VersionDialog } from './Versions'
 
 type Source = 'thunderstore' | 'gamebanana' | 'nexus' | 'modrinth' | 'curseforge'
@@ -126,14 +126,17 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
         {!external && (
           <>
             <SearchField value={query} onChange={search} placeholder={t('Rechercher un mod')} />
-            <label>
-              <span className="sr-only">{t('Trier par')}</span>
-              <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className={field}>
-                <option value="relevance">{gamebanana ? t('Les plus aimés') : t('Pertinence')}</option>
-                <option value="downloads">{t('Les plus téléchargés')}</option>
-                <option value="updated">{t('Mis à jour récemment')}</option>
-              </select>
-            </label>
+            <Select
+              label={t('Trier par')}
+              value={sort}
+              onChange={setSort}
+              className="!w-auto"
+              options={[
+                ['relevance', gamebanana ? t('Les plus aimés') : t('Pertinence')],
+                ['downloads', t('Les plus téléchargés')],
+                ['updated', t('Mis à jour récemment')],
+              ]}
+            />
             {!gamebanana && (
               <label className="flex items-center gap-2 text-soft">
                 <input type="checkbox" checked={compatible} onChange={(e) => setCompatible(e.target.checked)} className="size-4 accent-[var(--color-accent)]" />
@@ -178,10 +181,10 @@ export function Catalog({ instance, taskOf, locked, notify, onImport, onInstall 
               <tr
                 key={item.key}
                 onContextMenu={(e) => showMenu(e, [
-                  { text: !installed ? t('Installer') : gamebanana ? t('Ajouter un autre fichier') : t('Déjà installé'), run: () => install(item), off: (installed && !gamebanana) || !!task || locked },
-                  { text: t('Choisir la version'), run: () => setChoosing(item), off: !!task || locked },
-                  { text: t('Voir la page du mod'), run: () => openUrl(item.url) },
-                  ...(gamebanana ? [] : [{ text: t('Chercher les mods de {0}', item.author), run: () => search(item.author) }]),
+                  { text: !installed ? t('Installer') : gamebanana ? t('Ajouter un autre fichier') : t('Déjà installé'), icon: Download, run: () => install(item), off: (installed && !gamebanana) || !!task || locked },
+                  { text: t('Choisir la version'), icon: History, run: () => setChoosing(item), off: !!task || locked },
+                  { text: t('Voir la page du mod'), icon: ExternalLink, run: () => openUrl(item.url) },
+                  ...(gamebanana ? [] : [{ text: t('Chercher les mods de {0}', item.author), icon: Search, run: () => search(item.author) }]),
                 ])}
                 className="transition-colors duration-100 hover:bg-raised/60">
                 <td className={`${td} w-full max-w-0`}>

@@ -1,7 +1,8 @@
-import { Search, X } from 'lucide-react'
+import { ChevronDown, Search, X } from 'lucide-react'
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import type { Progress } from '../api'
 import { say, t } from '../i18n'
+import { dropMenu, useMenu } from '../menu'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'primary' | 'plain' | 'quiet' | 'danger' }
 
@@ -147,6 +148,34 @@ export function ModIcon({ src, name, className = 'size-8' }: { src: string | nul
 }
 
 export const field = 'h-8 w-full rounded border border-line bg-ground px-2.5 text-ink placeholder:text-soft hover:border-[#484b52] focus:border-accent focus:outline-none'
+
+/** Une liste déroulante, à la place de celle de Windows. */
+export function Select<T extends string>({ label, value, options, onChange, disabled, placeholder, className = '' }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; disabled?: boolean; placeholder?: string; className?: string }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  const open = useMenu()?.at === ref.current && !!ref.current
+  const shown = options.find(([id]) => id === value)?.[1] ?? placeholder ?? ''
+  const drop = () => dropMenu(ref.current!, options.map(([id, text]) => ({ text, checked: id === value, run: () => onChange(id) })), { list: true, label })
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      aria-label={`${label} : ${shown}`}
+      disabled={disabled}
+      onClick={drop}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+        e.preventDefault()
+        drop()
+      }}
+      className={`${field} flex items-center justify-between gap-3 text-start disabled:opacity-50 ${open ? '!border-accent' : ''} ${className}`}
+    >
+      <span className="truncate">{shown}</span>
+      <ChevronDown aria-hidden="true" size={15} className={`shrink-0 text-soft transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
+    </button>
+  )
+}
 
 export function SearchField({ value, placeholder, onChange, autoFocus }: { value: string; placeholder: string; onChange: (v: string) => void; autoFocus?: boolean }) {
   return (

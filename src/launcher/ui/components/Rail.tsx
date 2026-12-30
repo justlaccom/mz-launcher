@@ -1,8 +1,10 @@
-import { Globe, House, Plus } from 'lucide-react'
+import { House, Play, Plus } from 'lucide-react'
 import { useRef, type ButtonHTMLAttributes } from 'react'
 import { GAMES, isReady, LOADERS, sortedGames, type Game, type Instance } from '../api'
-import { LANGUAGES, lang, setLanguage, t, tn, type Lang } from '../i18n'
-import { cannotPlay, instanceMenu, showMenu, type InstanceActions } from '../menu'
+import { CODES } from '../../../shared/languages'
+import { LANGUAGES, lang, setLanguage, t, tn } from '../i18n'
+import { cannotPlay, dropMenu, instanceMenu, showMenu, type InstanceActions } from '../menu'
+import { Flag } from './Flag'
 import { GameLogo } from './GameArt'
 
 type Props = {
@@ -24,8 +26,8 @@ export function Rail({ actions, current, onHome, onCreate, onCheckUpdate }: Prop
         {games.map((g) => <GameTile key={g} game={g} actions={actions} current={current} onCreate={onCreate} />)}
         <Tile label={t('Nouvel environnement')} onClick={() => onCreate()}><Plus size={18} /></Tile>
       </div>
-      <Tile label={`Langue / Language : ${LANGUAGES[lang]}`} onClick={(e) => showMenu(e, (Object.keys(LANGUAGES) as Lang[]).map((code) => ({ text: LANGUAGES[code], checked: code === lang, run: () => setLanguage(code) })))}>
-        <Globe size={17} />
+      <Tile label={`Langue / Language : ${LANGUAGES[lang]}`} aria-haspopup="menu" onClick={(e) => dropMenu(e.currentTarget, CODES.map((code) => ({ text: LANGUAGES[code], lang: code, lead: <Flag lang={code} />, checked: code === lang, run: () => setLanguage(code) })), { label: 'Langue / Language' })}>
+        <Flag lang={lang} className="w-6" />
       </Tile>
       <button type="button" onClick={onCheckUpdate} title={t('Chercher une mise à jour')} aria-label={`${t('Version {0}', state.version)}. ${t('Chercher une mise à jour')}`} className="w-full py-2 text-center text-[11px] text-soft tabular-nums hover:text-ink">
         {state.version}
@@ -41,7 +43,7 @@ function GameTile({ game, actions, current, onCreate }: Pick<Props, 'actions' | 
   const id = `profils-${game}`
   const mine = state.instances.filter((i) => i.game === game)
   const running = mine.some((i) => state.running.includes(i.id))
-  const item = 'flex w-full items-center gap-3 rounded px-2.5 py-2 text-start transition-colors duration-100 hover:bg-hover'
+  const item = 'group flex w-full items-center gap-3 rounded-[5px] px-2.5 py-2 text-start hover:bg-pick hover:text-white focus-visible:-outline-offset-2'
 
   // Le menu natif gère la fermeture et le clavier ; il reste à le placer à côté de l'icône, vers le haut ou vers le bas.
   function place(e: React.MouseEvent<HTMLButtonElement>) {
@@ -61,25 +63,25 @@ function GameTile({ game, actions, current, onCreate }: Pick<Props, 'actions' | 
   return (
     <>
       <Tile label={`${t('{0} : choisir un environnement', GAMES[game].name)}${running ? ` (${t('En cours de jeu')})` : ''}`} active={current?.game === game} popoverTarget={id} onClick={place} onContextMenu={(e) => showMenu(e, [
-        ...mine.map((i) => ({ text: t('Jouer à {0}', i.name), run: () => onPlay(i), off: cannotPlay(i, actions) })),
+        ...mine.map((i) => ({ text: t('Jouer à {0}', i.name), icon: Play, run: () => onPlay(i), off: cannotPlay(i, actions) })),
         mine.length > 0 && '-',
-        { text: t('Nouvel environnement'), run: () => onCreate(game) },
+        { text: t('Nouvel environnement'), icon: Plus, run: () => onCreate(game) },
       ])}>
         <GameLogo game={game} className="size-9" />
         {running && <Running className="absolute -top-1 -end-1 border-2 border-ground" />}
       </Tile>
-      <div ref={menu} id={id} popover="auto" aria-label={GAMES[game].name} className="appear fixed m-0 w-72 overflow-y-auto rounded-md border border-line bg-raised p-1.5 text-ink shadow-xl shadow-black/50">
+      <div ref={menu} id={id} popover="auto" aria-label={GAMES[game].name} className="menu fixed m-0 w-72 overflow-y-auto rounded-lg border border-white/[0.07] bg-menu p-1.5 text-ink shadow-[0_12px_32px_-4px_rgb(0_0_0/0.6)]">
         <p className="px-2.5 pt-1.5 pb-2 font-semibold">{GAMES[game].name}</p>
         {mine.map((i) => (
-          <button key={i.id} type="button" popoverTarget={id} popoverTargetAction="hide" onClick={() => onOpen(i.id)} onContextMenu={(e) => instanceMenu(e, i, actions)} aria-current={current?.id === i.id ? 'page' : undefined} className={`${item} ${current?.id === i.id ? 'bg-hover' : ''}`}>
+          <button key={i.id} type="button" popoverTarget={id} popoverTargetAction="hide" onClick={() => onOpen(i.id)} onContextMenu={(e) => instanceMenu(e, i, actions)} aria-current={current?.id === i.id ? 'page' : undefined} className={`${item} ${current?.id === i.id ? 'bg-raised' : ''}`}>
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{i.name}</span>
-              <span className="block truncate text-xs text-soft">{i.game_version && `${i.game_version}, `}{LOADERS[i.loader]}, {tn(i.mods.length, '{0} mod', '{0} mods')}</span>
+              <span className="block truncate text-xs text-soft group-hover:text-white/80">{i.game_version && `${i.game_version}, `}{LOADERS[i.loader]}, {tn(i.mods.length, '{0} mod', '{0} mods')}</span>
             </span>
             {state.running.includes(i.id) && <><Running /><span className="sr-only">{t('En cours de jeu')}</span></>}
           </button>
         ))}
-        <button type="button" popoverTarget={id} popoverTargetAction="hide" onClick={() => onCreate(game)} className={`${item} text-soft hover:text-ink`}>
+        <button type="button" popoverTarget={id} popoverTargetAction="hide" onClick={() => onCreate(game)} className={`${item} text-soft`}>
           <Plus size={15} /> {t('Nouvel environnement')}
         </button>
       </div>

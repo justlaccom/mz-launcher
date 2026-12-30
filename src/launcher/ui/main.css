@@ -27,6 +27,16 @@
 .appear {
   animation: appear 140ms ease-out;
 }
+/* Les menus s'ouvrent depuis le coin le plus proche du clic. */
+@keyframes unfold {
+  from {
+    opacity: 0;
+    scale: 0.95;
+  }
+}
+.menu {
+  animation: unfold 110ms ease-out;
+}
 @keyframes sweep {
   from {
     transform: translateX(-100%);

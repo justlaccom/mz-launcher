@@ -2,6 +2,7 @@
  * Les textes sont écrits en français dans le code : la phrase sert de clé, et `locales/` donne ses traductions.
  * `locales.check.mjs` refuse la compilation s'il en manque une.
  */
+import { isLang, LANGUAGES, localeOf, type Lang } from '../../shared/languages'
 import ar from './locales/ar.json'
 import de from './locales/de.json'
 import en from './locales/en.json'
@@ -18,32 +19,12 @@ import ru from './locales/ru.json'
 import tr from './locales/tr.json'
 import zh from './locales/zh.json'
 
-/** Chaque langue sous son propre nom. */
-export const LANGUAGES = {
-  fr: 'Français',
-  en: 'English',
-  es: 'Español',
-  pt: 'Português (Brasil)',
-  de: 'Deutsch',
-  it: 'Italiano',
-  nl: 'Nederlands',
-  pl: 'Polski',
-  tr: 'Türkçe',
-  ru: 'Русский',
-  ar: 'العربية',
-  hi: 'हिन्दी',
-  id: 'Bahasa Indonesia',
-  zh: '简体中文',
-  ja: '日本語',
-  ko: '한국어',
-}
-export type Lang = keyof typeof LANGUAGES
+export { LANGUAGES, type Lang }
 
 type Entry = string | Partial<Record<Intl.LDMLPluralRule, string>>
 const TABLES: Record<Exclude<Lang, 'fr'>, Record<string, Entry>> = { ar, de, en, es, hi, id, it, ja, ko, nl, pl, pt, ru, tr, zh }
 
 const STORED = 'langue'
-const isLang = (code: string | null): code is Lang => !!code && code in LANGUAGES
 
 /** La langue choisie, sinon la première de Windows que l'application connaît, sinon l'anglais. */
 function detect(): Lang {
@@ -53,14 +34,14 @@ function detect(): Lang {
 }
 
 export let lang: Lang
-/** Pour les dates et les nombres. Les chiffres restent les mêmes partout, comme dans les numéros de version. */
+/** Pour les dates et les nombres. */
 export let locale: string
 let rules: Intl.PluralRules
 const listeners = new Set<() => void>()
 
 function apply(next: Lang) {
   lang = next
-  locale = { fr: 'fr-FR', pt: 'pt-BR', zh: 'zh-CN', ar: 'ar-u-nu-latn' }[next as string] ?? next
+  locale = localeOf(next)
   rules = new Intl.PluralRules(locale)
   document.documentElement.lang = locale
   document.documentElement.dir = next === 'ar' ? 'rtl' : 'ltr'

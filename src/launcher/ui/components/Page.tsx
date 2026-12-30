@@ -20,7 +20,7 @@ export function Page<T extends string>({ heading, sections, current, onSelect, f
   return (
     <>
       <aside className="flex min-h-0 flex-col px-2 pb-2">
-        <p className="truncate px-2.5 pt-3.5 pb-3 text-sm font-semibold" title={heading}>{heading}</p>
+        <p dir="auto" className="truncate px-2.5 pt-3.5 pb-3 text-sm font-semibold rtl:text-right" title={heading}>{heading}</p>
         <nav className="flex flex-col gap-0.5">
           {sections.map(({ id, label, icon: Icon, count }) => (
             <button

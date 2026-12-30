@@ -1,5 +1,5 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { ArrowDown, ArrowUp, ExternalLink, FilePlus2, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, CircleArrowUp, ExternalLink, FilePlus2, History, Power, PowerOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { type InstalledMod, type Instance, type Kind, type Progress } from '../api'
 import { say, t } from '../i18n'
@@ -87,12 +87,12 @@ export function Installed({ instance, updates, taskOf, locked, onUpdate, onToggl
           <tr
             key={m.key}
             onContextMenu={(e) => showMenu(e, [
-              !!updates[m.key] && { text: t('Passer à {0}', updates[m.key]), run: () => onUpdate(m), off: locked || !!taskOf(m.key) },
-              { text: m.enabled ? t('Désactiver') : t('Activer'), run: () => onToggle(m, !m.enabled), off: locked },
-              m.source !== 'local' && { text: t('Changer de version'), run: () => setChoosing(m), off: locked || !!taskOf(m.key) },
-              !!m.url && { text: t('Voir la page du mod'), run: () => openUrl(m.url!) },
+              !!updates[m.key] && { text: t('Passer à {0}', updates[m.key]), icon: CircleArrowUp, run: () => onUpdate(m), off: locked || !!taskOf(m.key) },
+              { text: m.enabled ? t('Désactiver') : t('Activer'), icon: m.enabled ? PowerOff : Power, run: () => onToggle(m, !m.enabled), off: locked },
+              m.source !== 'local' && { text: t('Changer de version'), icon: History, run: () => setChoosing(m), off: locked || !!taskOf(m.key) },
+              !!m.url && { text: t('Voir la page du mod'), icon: ExternalLink, run: () => openUrl(m.url!) },
               '-',
-              { text: t('Retirer'), run: () => remove(m), off: locked },
+              { text: t('Retirer'), icon: Trash2, danger: true, run: () => remove(m), off: locked },
             ])}
             className="transition-colors duration-100 hover:bg-raised/60"
           >

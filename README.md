@@ -35,7 +35,7 @@ L'application cherche une nouvelle version au démarrage puis toutes les cinq mi
 
 ## Langues
 
-L'application est traduite en 16 langues : français, anglais, espagnol, portugais du Brésil, allemand, italien, néerlandais, polonais, turc, russe, arabe, hindi, indonésien, chinois simplifié, japonais et coréen. Elle suit la langue de Windows (anglais à défaut) et se change avec le globe en bas à gauche.
+L'application est traduite en 16 langues : français, anglais, espagnol, portugais du Brésil, allemand, italien, néerlandais, polonais, turc, russe, arabe, hindi, indonésien, chinois simplifié, japonais et coréen. Elle suit la langue de Windows (anglais à défaut) et se change avec le drapeau en bas à gauche. Le site existe dans les mêmes langues, une page par langue (`src/site/ui/locales`).
 
 La phrase française sert de clé : les traductions sont dans [`src/launcher/ui/locales`](src/launcher/ui/locales), un fichier par langue. La compilation s'arrête si une phrase manque ou si un `{0}` disparaît. Les corrections sont bienvenues.
 
