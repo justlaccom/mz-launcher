@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { api, GAMES, isReady, LOADERS, plural, type AppState, type Instance, type Progress } from '../api'
+import { api, GAMES, isReady, LOADERS, type AppState, type Instance, type Progress } from '../api'
+import { t, tn } from '../i18n'
 import type { OpenedShare } from '../share'
 import { GameLogo } from './GameArt'
 import { Button, Dialog, field, LinkButton, Notice, ProgressBar } from './kit'
@@ -37,7 +38,7 @@ export function ImportDialog({ state, opened: { path, share }, progress, onClose
   }
 
   return (
-    <Dialog title="Importer un environnement" onClose={onClose} busy={busy} wide>
+    <Dialog title={t('Importer un environnement')} onClose={onClose} busy={busy} wide>
       <form onSubmit={submit}>
         <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
           <div className="flex items-center gap-3">
@@ -48,27 +49,27 @@ export function ImportDialog({ state, opened: { path, share }, progress, onClose
             </div>
           </div>
           <label className="block">
-            <span className="mb-1.5 block font-semibold">Nom</span>
+            <span className="mb-1.5 block font-semibold">{t('Nom')}</span>
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={40} className={field} />
           </label>
           {share.mods.length > 0 ? (
             <div>
-              <p className="mb-1.5 font-semibold">{plural(chosen.length, 'mod')}{extra > 0 && <span className="font-normal text-soft">, avec {plural(extra, 'dépendance')}</span>}</p>
+              <p className="mb-1.5 font-semibold">{tn(chosen.length, '{0} mod', '{0} mods')}{extra > 0 && <span className="font-normal text-soft">, {tn(extra, 'avec {0} dépendance', 'avec {0} dépendances')}</span>}</p>
               <ul className="max-h-52 overflow-y-auto rounded border border-line">
                 {chosen.map((m) => (
                   <li key={m.key} className="flex justify-between gap-4 border-b border-line/60 px-3 py-1.5 last:border-b-0">
-                    <span className="truncate">{m.name}{!m.enabled && <span className="text-soft"> (désactivé)</span>}</span>
+                    <span className="truncate">{m.name}{!m.enabled && <span className="text-soft"> ({t('désactivé')})</span>}</span>
                     <span className="max-w-40 shrink-0 truncate text-soft tabular-nums">{m.version}</span>
                   </li>
                 ))}
               </ul>
             </div>
           ) : (
-            <p className="text-soft">Cet environnement ne contient aucun mod.</p>
+            <p className="text-soft">{t('Cet environnement ne contient aucun mod.')}</p>
           )}
           {missingGame && (
             <Notice>
-              {GAMES[share.game].name} n'a pas été trouvé dans tes bibliothèques Steam. <LinkButton onClick={onGames}>Indiquer son dossier</LinkButton>
+              {t("{0} n'a pas été trouvé dans tes bibliothèques Steam.", GAMES[share.game].name)} <LinkButton onClick={onGames}>{t('Indiquer son dossier')}</LinkButton>
             </Notice>
           )}
           {error && <p role="alert" className="text-alert select-text">{error}</p>}
@@ -77,8 +78,8 @@ export function ImportDialog({ state, opened: { path, share }, progress, onClose
               <div className="flex-1"><ProgressBar progress={progress} /></div>
             ) : (
               <>
-                <Button onClick={onClose}>Annuler</Button>
-                <Button look="primary" type="submit" disabled={!name.trim() || missingGame}>Créer l'environnement</Button>
+                <Button onClick={onClose}>{t('Annuler')}</Button>
+                <Button look="primary" type="submit" disabled={!name.trim() || missingGame}>{t("Créer l'environnement")}</Button>
               </>
             )}
           </div>

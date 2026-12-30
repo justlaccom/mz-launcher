@@ -21,7 +21,7 @@ pub enum Format {
 /// D'après les premiers octets : l'extension d'un fichier téléchargé peut mentir.
 pub fn format(path: &Path) -> Result<Format> {
     let mut head = [0u8; 6];
-    let read = File::open(path).context("Fichier introuvable")?.read(&mut head)?;
+    let read = File::open(path).context(tr!("Fichier introuvable"))?.read(&mut head)?;
     let head = &head[..read];
     Ok(if head.starts_with(b"PK") {
         Format::Zip
@@ -30,7 +30,7 @@ pub fn format(path: &Path) -> Result<Format> {
     } else if head.starts_with(b"Rar!") {
         Format::Rar
     } else {
-        bail!("Ce fichier n'est pas une archive .zip, .7z ou .rar lisible")
+        bail!(tr!("Ce fichier n'est pas une archive .zip, .7z ou .rar lisible"))
     })
 }
 
@@ -44,7 +44,7 @@ pub fn to_zip(path: &Path, format: Format, out: &Path) -> Result<()> {
     let result = match format {
         Format::SevenZ => seven_z(path, &mut zip),
         Format::Rar => rar(path, &mut zip),
-        Format::Zip => bail!("Cette archive est déjà un zip"),
+        Format::Zip => bail!(tr!("Cette archive est déjà un zip")),
     };
     let result = result.and_then(|()| Ok(zip.zip.finish().map(drop)?));
     if result.is_err() {
@@ -63,12 +63,12 @@ impl Writer {
     fn add(&mut self, name: &str, size: u64, data: &mut dyn Read) -> Result<()> {
         self.bytes = self.bytes.saturating_add(size);
         self.files += 1;
-        ensure!(self.bytes <= MAX_BYTES && self.files <= MAX_FILES, "Cette archive est trop grosse pour être un mod");
+        ensure!(self.bytes <= MAX_BYTES && self.files <= MAX_FILES, tr!("Cette archive est trop grosse pour être un mod"));
         let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).large_file(true);
         self.zip.start_file(name.replace('\\', "/"), options)?;
         // La taille annoncée peut mentir : rien n'est lu au-delà.
         let copied = std::io::copy(&mut data.take(size.saturating_add(1)), &mut self.zip)?;
-        ensure!(copied <= size, "Archive illisible");
+        ensure!(copied <= size, tr!("Archive illisible"));
         self.zip.flush()?;
         Ok(())
     }
@@ -76,7 +76,7 @@ impl Writer {
 
 fn seven_z(path: &Path, zip: &mut Writer) -> Result<()> {
     let mut reader = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
-        .context("Archive .7z illisible ou protégée par un mot de passe")?;
+        .context(tr!("Archive .7z illisible ou protégée par un mot de passe"))?;
     let mut failed = None;
     reader
         .for_each_entries(|entry, data| {
@@ -89,20 +89,20 @@ fn seven_z(path: &Path, zip: &mut Writer) -> Result<()> {
             }
             Ok(true)
         })
-        .map_err(|e| failed.take().unwrap_or_else(|| anyhow::anyhow!("Archive .7z illisible : {e}")))
+        .map_err(|e| failed.take().unwrap_or_else(|| anyhow::anyhow!(tr!("Archive .7z illisible : {0}", e))))
 }
 
 fn rar(path: &Path, zip: &mut Writer) -> Result<()> {
-    let unreadable = |e: rar_reader::Error| anyhow::anyhow!("Archive .rar illisible : {e}");
+    let unreadable = |e: rar_reader::Error| anyhow::anyhow!(tr!("Archive .rar illisible : {0}", e));
     let mut archive = rar_reader::Archive::open_path(path, rar_reader::Limits::default()).map_err(unreadable)?;
     for index in 0..archive.entries().len() {
         let entry = &archive.entries()[index];
         if !entry.is_file() {
             continue;
         }
-        ensure!(!entry.encrypted, "Cette archive est protégée par un mot de passe");
+        ensure!(!entry.encrypted, tr!("Cette archive est protégée par un mot de passe"));
         let (name, size) = (entry.name.clone(), entry.size);
-        ensure!(size <= MAX_BYTES, "Cette archive est trop grosse pour être un mod");
+        ensure!(size <= MAX_BYTES, tr!("Cette archive est trop grosse pour être un mod"));
         let data = archive.extract_to_vec(index).map_err(unreadable)?;
         zip.add(&name, size, &mut data.as_slice())?;
     }

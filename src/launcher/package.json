@@ -1,11 +1,11 @@
 {
   "name": "mz-launcher",
   "private": true,
-  "version": "0.5.4",
+  "version": "0.5.5",
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build"
+    "build": "node locales.check.mjs && tsc --noEmit && vite build"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",

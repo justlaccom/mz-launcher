@@ -148,13 +148,13 @@ impl Package {
     /// Pourquoi il risque de ne pas fonctionner dans un environnement avec ce chargeur et ce moteur.
     pub fn warning(&self, loader: Loader, backend: Backend) -> Option<String> {
         if let Some(other) = self.other_loader(loader) {
-            return Some(format!("Demande {}, alors que cet environnement utilise {}", other.name(), loader.name()));
+            return Some(tr!("Demande {0}, alors que cet environnement utilise {1}", other.name(), loader.name()));
         }
         let wanted = match backend {
             Backend::Il2cpp => "Mono",
             Backend::Mono => "IL2CPP",
         };
-        self.other_backend(backend).then(|| format!("Prévu pour la version {wanted} du jeu"))
+        self.other_backend(backend).then(|| tr!("Prévu pour la version {0} du jeu", wanted))
     }
 }
 
@@ -202,7 +202,7 @@ async fn fetch(net: &Net, community: &str) -> Result<Vec<Package>> {
 }
 
 fn read_chunk(data: Vec<u8>) -> Result<Vec<Package>> {
-    let raw: Vec<RawPackage> = serde_json::from_slice(&gunzip(data)?).context("Catalogue Thunderstore illisible")?;
+    let raw: Vec<RawPackage> = serde_json::from_slice(&gunzip(data)?).context(tr!("Catalogue Thunderstore illisible"))?;
     Ok(raw.into_iter().filter_map(RawPackage::compact).collect())
 }
 
@@ -349,7 +349,7 @@ pub fn layout(names: &[String], backend: Backend) -> Result<Vec<(usize, PathBuf,
     let is_dll = |n: &str| n.to_lowercase().ends_with(".dll");
     let dlls: Vec<&String> = names.iter().filter(|n| is_dll(n)).collect();
     if !dlls.is_empty() && dlls.iter().all(|n| n.to_lowercase().contains("bepinex")) {
-        return Err("Ce mod demande BepInEx, alors que cet environnement utilise MelonLoader.".into());
+        return Err(tr!("Ce mod demande BepInEx, alors que cet environnement utilise MelonLoader."));
     }
     let has_match = dlls.iter().any(|n| variant(n) != Some(other(backend)));
 
@@ -382,7 +382,7 @@ pub fn layout(names: &[String], backend: Backend) -> Result<Vec<(usize, PathBuf,
         out.push((i, dest, if root == "UserData" { Target::Config } else { Target::Owned }));
     }
     if out.is_empty() {
-        return Err("Cette archive ne contient aucun fichier de mod reconnu.".into());
+        return Err(tr!("Cette archive ne contient aucun fichier de mod reconnu."));
     }
     Ok(out)
 }
@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(keys("s1api_forked", false), ["A-S1API_Forked"]);
         assert_eq!(keys("", false), ["A-S1API_Forked", "A-Vieux_Mod"]);
         assert_eq!(keys("", true), ["A-S1API_Forked"]);
-        assert_eq!(found("vieux", false)[0].warning.as_deref(), Some("Prévu pour la version Mono du jeu"));
+        assert_eq!(found("vieux", false)[0].warning.as_deref().map(crate::tr::plain).as_deref(), Some("Prévu pour la version Mono du jeu"));
         assert_eq!(list[0].downloads, 3);
     }
 
@@ -516,7 +516,7 @@ mod tests {
         assert_eq!(loader_of("BepInEx-BepInEx_ConfigurationManager"), None);
         let il2cpp = package("D", &[], &["BepInEx-BepInExPack_IL2CPP-6.0.755"]);
         assert!(il2cpp.other_backend(Backend::Mono) && !il2cpp.other_backend(Backend::Il2cpp) && !bep.other_backend(Backend::Mono));
-        assert_eq!(melon.warning(Loader::BepInEx, Backend::Il2cpp).unwrap(), "Demande MelonLoader, alors que cet environnement utilise BepInEx");
+        assert_eq!(crate::tr::plain(&melon.warning(Loader::BepInEx, Backend::Il2cpp).unwrap()), "Demande MelonLoader, alors que cet environnement utilise BepInEx");
         assert_eq!(bep.versions, ["1.0.0", "0.9.0"]);
         assert_eq!(package("BepInExPack_Valheim", &[], &[]).versions, ["1.0.0", "0.9.0"]);
     }

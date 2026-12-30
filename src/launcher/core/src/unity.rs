@@ -106,7 +106,7 @@ impl UnityGame {
     /// Appelé avant chaque lancement pour suivre les mises à jour du jeu.
     pub fn mirror(&self, steam_game: &Path, dest: &Path) -> Result<()> {
         if !self.is_dir(steam_game) {
-            bail!("{} est introuvable dans {}", self.name, steam_game.display());
+            bail!(tr!("{0} est introuvable dans {1}", self.name, steam_game.display()));
         }
         fs::create_dir_all(dest)?;
         // Tous les liens de ce dossier sont les nôtres : on repart de zéro.
@@ -130,9 +130,9 @@ impl UnityGame {
             let (src, out) = (entry.path(), dest.join(&name));
             if src.is_dir() {
                 if !out.exists() {
-                    link_dir(&src, &out).with_context(|| format!("Lien vers {} impossible", src.display()))?;
+                    link_dir(&src, &out).with_context(|| tr!("Lien vers {0} impossible", src.display()))?;
                 } else if name.eq_ignore_ascii_case(&data_dir) {
-                    bail!("{} n'est pas un lien vers le jeu. Recrée cet environnement.", out.display());
+                    bail!(tr!("{0} n'est pas un lien vers le jeu. Recrée cet environnement.", out.display()));
                 }
             } else if [".exe", ".dll"].iter().any(|e| name.to_lowercase().ends_with(e)) {
                 link_or_copy(&src, &out)?;
@@ -156,7 +156,7 @@ impl UnityGame {
             .env("SteamAppId", self.app_id.to_string())
             .env("SteamGameId", self.app_id.to_string())
             .spawn()
-            .with_context(|| format!("{} n'a pas pu démarrer", self.name))
+            .with_context(|| tr!("{0} n'a pas pu démarrer", self.name))
     }
 }
 
@@ -183,7 +183,7 @@ fn copy_dir(from: &Path, to: &Path, top: bool) -> Result<()> {
         if top && !is_modding(&name) && (name.ends_with(".exe") || name.ends_with(".dll")) {
             link_or_copy(&src, &out)?;
         } else {
-            fs::copy(&src, &out).with_context(|| format!("Copie de {} impossible", src.display()))?;
+            fs::copy(&src, &out).with_context(|| tr!("Copie de {0} impossible", src.display()))?;
         }
     }
     Ok(())
@@ -194,14 +194,14 @@ fn copy_if_newer(src: &Path, dest: &Path) -> Result<()> {
     if modified(dest).is_ok_and(|ours| modified(src).is_ok_and(|theirs| theirs <= ours)) {
         return Ok(());
     }
-    fs::copy(src, dest).with_context(|| format!("Copie de {} impossible", src.display()))?;
+    fs::copy(src, dest).with_context(|| tr!("Copie de {0} impossible", src.display()))?;
     Ok(())
 }
 
 /// Installe le chargeur depuis son paquet Thunderstore : la DLL d'amorçage à côté du jeu, et son dossier.
 pub fn install_loader(loader: Loader, archive: &Path, dest: &Path) -> Result<()> {
     let name = loader.name();
-    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?).with_context(|| format!("Archive de {name} illisible"))?;
+    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?).with_context(|| tr!("Archive de {0} illisible", name))?;
     // Le paquet range parfois tout dans un dossier : celui de la DLL d'amorçage.
     let names: Vec<PathBuf> = zip.file_names().filter_map(safe_rel).collect();
     let root = names.iter().find(|n| n.file_name().is_some_and(|f| f == "winhttp.dll")).and_then(|n| n.parent()).unwrap_or(Path::new("")).to_path_buf();
@@ -211,7 +211,7 @@ pub fn install_loader(loader: Loader, archive: &Path, dest: &Path) -> Result<()>
         if entry.is_dir() {
             continue;
         }
-        let Some(rel) = safe_rel(entry.name()) else { bail!("Archive de {name} refusée") };
+        let Some(rel) = safe_rel(entry.name()) else { bail!(tr!("Archive de {0} refusée", name)) };
         let Some((rel, is_proxy)) = loader_file(loader, &root, &rel) else { continue };
         proxy |= is_proxy;
         // Jamais à travers un lien : ce serait écrire dans le dossier de Steam.
@@ -227,7 +227,7 @@ pub fn install_loader(loader: Loader, archive: &Path, dest: &Path) -> Result<()>
     }
     let folder = if loader == Loader::BepInEx { "BepInEx/core" } else { "MelonLoader" };
     if !proxy || !dest.join(folder).is_dir() {
-        bail!("Cette version de {name} n'a pas le format attendu");
+        bail!(tr!("Cette version de {0} n'a pas le format attendu", name));
     }
     Ok(())
 }

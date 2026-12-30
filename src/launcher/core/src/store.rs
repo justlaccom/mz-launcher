@@ -32,8 +32,8 @@ impl Store {
 
     pub fn load(&self, id: &str) -> Result<Instance> {
         safe_name(id)?;
-        let raw = fs::read(self.instance_dir(id).join("instance.json")).context("Environnement introuvable")?;
-        serde_json::from_slice(&raw).context("Le fichier instance.json de cet environnement est illisible")
+        let raw = fs::read(self.instance_dir(id).join("instance.json")).context(tr!("Environnement introuvable"))?;
+        serde_json::from_slice(&raw).context(tr!("Le fichier instance.json de cet environnement est illisible"))
     }
 
     pub fn save(&self, instance: &Instance) -> Result<()> {

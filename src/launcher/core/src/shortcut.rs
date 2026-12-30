@@ -13,7 +13,7 @@ pub const PLAY_ARG: &str = "--jouer";
 
 /// Convertit un logo (PNG ou WebP) en icône Windows, aux tailles que l'Explorateur affiche.
 pub fn to_ico(logo: &[u8]) -> Result<Vec<u8>> {
-    let logo = image::load_from_memory(logo).context("Logo illisible")?.into_rgba8();
+    let logo = image::load_from_memory(logo).context(tr!("Logo illisible"))?.into_rgba8();
     let frames = [16, 24, 32, 48, 64, 128, 256]
         .into_iter()
         .map(|size| IcoFrame::as_png(resize(&logo, size, size, FilterType::Lanczos3).as_raw(), size, size, ExtendedColorType::Rgba8))
@@ -47,7 +47,7 @@ fn destination(dir: &Path, name: &str, args: &str) -> Result<PathBuf> {
             return Ok(path);
         }
     }
-    bail!("Trop de raccourcis portent déjà ce nom sur le Bureau")
+    bail!(tr!("Trop de raccourcis portent déjà ce nom sur le Bureau"))
 }
 
 /// Crée (ou refait) le raccourci dans `dir` et renvoie son chemin. `icon` : le programme dont prendre le logo.
@@ -95,8 +95,8 @@ fn write(path: &Path, target: &Path, args: &str, icon: &Path) -> Result<()> {
         })
         .join()
     })
-    .map_err(|_| anyhow::anyhow!("La création du raccourci a échoué"))?
-    .context("Le raccourci n'a pas pu être créé sur le Bureau")
+    .map_err(|_| anyhow::anyhow!(tr!("La création du raccourci a échoué")))?
+    .context(tr!("Le raccourci n'a pas pu être créé sur le Bureau"))
 }
 
 #[cfg(not(windows))]

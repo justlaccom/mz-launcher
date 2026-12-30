@@ -9,20 +9,20 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut name = path.file_name().context("Nom de fichier vide")?.to_os_string();
+    let mut name = path.file_name().context(tr!("Nom de fichier vide"))?.to_os_string();
     name.push(".tmp");
     let tmp = path.with_file_name(name);
     fs::write(&tmp, data)?;
-    fs::rename(&tmp, path).with_context(|| format!("Écriture de {} impossible", path.display()))
+    fs::rename(&tmp, path).with_context(|| tr!("Écriture de {0} impossible", path.display()))
 }
 
 /// Lien dur vers `src`, ou copie si les deux dossiers sont sur des disques différents.
 pub fn link_or_copy(src: &Path, dest: &Path) -> Result<()> {
     if dest.symlink_metadata().is_ok() {
-        fs::remove_file(dest).with_context(|| format!("{} est utilisé. Ferme le jeu et réessaie", dest.display()))?;
+        fs::remove_file(dest).with_context(|| tr!("{0} est utilisé. Ferme le jeu et réessaie", dest.display()))?;
     }
     if fs::hard_link(src, dest).is_err() {
-        fs::copy(src, dest).with_context(|| format!("Copie de {} impossible", src.display()))?;
+        fs::copy(src, dest).with_context(|| tr!("Copie de {0} impossible", src.display()))?;
     }
     Ok(())
 }
@@ -65,12 +65,12 @@ pub fn remove_tree(root: &Path) -> Result<()> {
             if is_dir_link(&entry.path()) {
                 unlink_dir(&entry.path())?;
                 if entry.path().symlink_metadata().is_ok() {
-                    bail!("Le lien {} n'a pas pu être retiré, suppression annulée", entry.path().display());
+                    bail!(tr!("Le lien {0} n'a pas pu être retiré, suppression annulée", entry.path().display()));
                 }
             }
         }
     }
-    fs::remove_dir_all(root).with_context(|| format!("Suppression de {} impossible. Ferme le jeu et réessaie", root.display()))
+    fs::remove_dir_all(root).with_context(|| tr!("Suppression de {0} impossible. Ferme le jeu et réessaie", root.display()))
 }
 
 /// Fusionne `from` dans `to` ; les fichiers déjà présents avec la même taille sont conservés.
@@ -84,7 +84,7 @@ pub fn merge_tree(from: &Path, to: &Path) -> Result<()> {
         } else {
             let same = dest.metadata().is_ok_and(|m| entry.metadata().is_ok_and(|e| e.len() == m.len()));
             if !same {
-                fs::copy(entry.path(), &dest).with_context(|| format!("Copie vers {} impossible", dest.display()))?;
+                fs::copy(entry.path(), &dest).with_context(|| tr!("Copie vers {0} impossible", dest.display()))?;
             }
         }
     }
@@ -92,10 +92,10 @@ pub fn merge_tree(from: &Path, to: &Path) -> Result<()> {
 }
 
 pub fn unzip(archive: &Path, dest: &Path) -> Result<()> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?).context("Archive illisible")?;
+    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?).context(tr!("Archive illisible"))?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
-        let Some(rel) = safe_rel(entry.name()) else { bail!("Archive refusée : chemin interdit « {} »", entry.name()) };
+        let Some(rel) = safe_rel(entry.name()) else { bail!(tr!("Archive refusée : chemin interdit « {0} »", entry.name())) };
         let out = dest.join(rel);
         if entry.is_dir() {
             fs::create_dir_all(&out)?;
@@ -130,7 +130,7 @@ pub fn safe_rel(name: &str) -> Option<PathBuf> {
 pub fn safe_name(name: &str) -> Result<&str> {
     match safe_rel(name) {
         Some(p) if p.components().count() == 1 && !name.contains(['/', '\\']) => Ok(name),
-        _ => bail!("Nom de fichier refusé : « {name} »"),
+        _ => bail!(tr!("Nom de fichier refusé : « {0} »", name)),
     }
 }
 

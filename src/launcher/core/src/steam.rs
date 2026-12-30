@@ -70,15 +70,15 @@ pub async fn ensure_running() -> Result<()> {
     if signed_in() {
         return Ok(());
     }
-    let exe = steam_dir().context("Steam n'est pas installé")?.join("steam.exe");
-    tokio::process::Command::new(exe).arg("-silent").spawn().context("Impossible de démarrer Steam")?;
+    let exe = steam_dir().context(tr!("Steam n'est pas installé"))?.join("steam.exe");
+    tokio::process::Command::new(exe).arg("-silent").spawn().context(tr!("Impossible de démarrer Steam"))?;
     for _ in 0..60 {
         tokio::time::sleep(Duration::from_secs(1)).await;
         if signed_in() {
             return Ok(());
         }
     }
-    bail!("Steam n'est pas connecté. Connecte-toi dans Steam, puis relance le jeu.")
+    bail!(tr!("Steam n'est pas connecté. Connecte-toi dans Steam, puis relance le jeu."))
 }
 
 #[cfg(test)]

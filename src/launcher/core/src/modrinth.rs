@@ -105,7 +105,7 @@ impl Version {
         required.filter_map(|d| d.project_id.clone()).collect()
     }
     pub fn file(&self) -> Result<&File> {
-        self.files.iter().find(|f| f.primary).or(self.files.first()).context("Cette version ne contient aucun fichier")
+        self.files.iter().find(|f| f.primary).or(self.files.first()).context(tr!("Cette version ne contient aucun fichier"))
     }
     /// Pourquoi elle risque de ne pas fonctionner dans cet environnement.
     pub fn warning(&self, inst: &Instance, kind: Kind) -> Option<String> {
@@ -117,16 +117,16 @@ impl Version {
         if kind == Kind::Mod {
             let names: Vec<&str> = self.loaders.iter().filter_map(|l| loader_name(l)).collect();
             if !names.is_empty() {
-                parts.push(names.join(" et "));
+                parts.push(names.join(" / "));
             }
         }
         match self.game_versions.as_slice() {
             [] => {}
             [only] => parts.push(format!("Minecraft {only}")),
-            [first, .., last] => parts.push(format!("Minecraft {first} à {last}")),
+            [first, .., last] => parts.push(tr!("Minecraft {0} à {1}", first, last)),
         }
         match self.version_type.as_str() {
-            "beta" => parts.push("bêta".into()),
+            "beta" => parts.push(tr!("bêta")),
             "alpha" => parts.push("alpha".into()),
             _ => {}
         }
@@ -159,7 +159,7 @@ fn loader_name(slug: &str) -> Option<&'static str> {
 
 fn incompatibility(inst: &Instance, kind: Kind, games: &[String], mod_loaders: &[String]) -> Option<String> {
     if !games.contains(&inst.game_version) {
-        return Some(format!("Pas prévu pour Minecraft {}", inst.game_version));
+        return Some(tr!("Pas prévu pour Minecraft {0}", inst.game_version));
     }
     let wanted = loaders(inst.loader);
     if kind != Kind::Mod || mod_loaders.iter().any(|l| wanted.contains(&l.as_str())) {
@@ -167,7 +167,7 @@ fn incompatibility(inst: &Instance, kind: Kind, games: &[String], mod_loaders: &
     }
     let others: Vec<&str> = mod_loaders.iter().filter_map(|l| loader_name(l)).collect();
     let name = inst.loader.name();
-    Some(if others.is_empty() { format!("Pas prévu pour {name}") } else { format!("Prévu pour {}, pas {name}", others.join(" et ")) })
+    Some(if others.is_empty() { tr!("Pas prévu pour {0}", name) } else { tr!("Prévu pour {0}, pas {1}", others.join(" / "), name) })
 }
 
 /// Bibliothèque dont presque tous les mods Fabric ont besoin.
@@ -309,12 +309,7 @@ pub async fn plan(net: &Net, inst: &Instance, key: &str, kind: Kind, chosen: Opt
                 unavailable.push(name.unwrap_or(id));
                 continue;
             }
-            bail!(
-                "{} n'existe pas pour Minecraft {} avec {}. Choisis une version à la main.",
-                name.unwrap_or(id),
-                inst.game_version,
-                inst.loader.name()
-            );
+            bail!(tr!("{0} n'existe pas pour Minecraft {1} avec {2}. Choisis une version à la main.", name.unwrap_or(id), inst.game_version, inst.loader.name()));
         };
         if found.iter().any(|(f, ..)| f.project_id == v.project_id) {
             continue;
@@ -334,7 +329,7 @@ pub async fn plan(net: &Net, inst: &Instance, key: &str, kind: Kind, chosen: Opt
     let items = found
         .into_iter()
         .map(|(version, auto)| {
-            let project = infos.iter().find(|p| p.id == version.project_id).cloned().context("Projet Modrinth introuvable")?;
+            let project = infos.iter().find(|p| p.id == version.project_id).cloned().context(tr!("Projet Modrinth introuvable"))?;
             Ok(Planned { project, version, auto })
         })
         .collect::<Result<_>>()?;

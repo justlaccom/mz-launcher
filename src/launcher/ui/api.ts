@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import steamGames from '../../shared/games.json'
+import { say, t } from './i18n'
 
 /** Identifiant d'un jeu : « minecraft », ou un jeu Steam de `shared/games.json`. */
 export type Game = string
@@ -93,40 +94,44 @@ export type Diagnosis = {
 export type Progress = { task: string; label: string; ratio: number | null }
 export type NewInstance = { name: string; game: Game; loader: Loader; game_version: string; loader_version: string }
 
+/** Les erreurs de Rust arrivent traduites. */
+const call = <T,>(command: string, args?: Record<string, unknown>) =>
+  invoke<T>(command, args).catch((e) => Promise.reject(say(String(e))))
+
 export const api = {
-  state: () => invoke<AppState>('app_state'),
-  loaderVersions: (game: Game) => invoke<string[]>('loader_versions', { game }),
-  minecraftVersions: (loader: Loader) => invoke<string[]>('minecraft_versions', { loader }),
-  create: (value: NewInstance, task: string) => invoke<Instance>('create_instance', { new: value, task }),
-  open: (id: string) => invoke<Instance>('open_instance', { id }),
-  rename: (id: string, name: string) => invoke<Instance>('rename_instance', { id, name }),
-  remove: (id: string) => invoke<void>('delete_instance', { id }),
+  state: () => call<AppState>('app_state'),
+  loaderVersions: (game: Game) => call<string[]>('loader_versions', { game }),
+  minecraftVersions: (loader: Loader) => call<string[]>('minecraft_versions', { loader }),
+  create: (value: NewInstance, task: string) => call<Instance>('create_instance', { new: value, task }),
+  open: (id: string) => call<Instance>('open_instance', { id }),
+  rename: (id: string, name: string) => call<Instance>('rename_instance', { id, name }),
+  remove: (id: string) => call<void>('delete_instance', { id }),
   search: (id: string, query: string, kind: Kind, sort: Sort, offset: number, gamebanana: boolean, compatible: boolean) =>
-    invoke<{ total: number; next: number; items: SearchItem[] }>('search_mods', { id, query, kind, sort, offset, gamebanana, compatible }),
+    call<{ total: number; next: number; items: SearchItem[] }>('search_mods', { id, query, kind, sort, offset, gamebanana, compatible }),
   install: (id: string, key: string, kind: Kind, task: string, version?: string) =>
-    invoke<Installed>('install_mod', { id, key, kind, task, version }),
-  versions: (id: string, key: string, kind: Kind) => invoke<ModVersion[]>('mod_versions', { id, key, kind }),
-  minecraftSettings: (id: string) => invoke<MinecraftSettings & { max_memory: number }>('minecraft_settings', { id }),
-  setMinecraftSettings: (id: string, settings: MinecraftSettings) => invoke<void>('set_minecraft_settings', { id, settings }),
-  importFiles: (id: string, paths: string[]) => invoke<Installed>('import_files', { id, paths }),
-  setEnabled: (id: string, key: string, enabled: boolean) => invoke<Instance>('set_enabled', { id, key, enabled }),
-  removeMod: (id: string, key: string) => invoke<string[]>('remove_mod', { id, key }),
-  updates: (id: string) => invoke<{ key: string; version: string }[]>('check_updates', { id }),
-  play: (id: string) => invoke<void>('play', { id }),
-  openFolder: (id: string) => invoke<void>('open_folder', { id }),
-  setGameDir: (game: Game, dir: string | null) => invoke<void>('set_game_dir', { game, dir }),
-  share: (id: string, path: string) => invoke<string[]>('share_instance', { id, path }),
-  readShare: (path: string) => invoke<Share>('read_share', { path }),
+    call<Installed>('install_mod', { id, key, kind, task, version }),
+  versions: (id: string, key: string, kind: Kind) => call<ModVersion[]>('mod_versions', { id, key, kind }),
+  minecraftSettings: (id: string) => call<MinecraftSettings & { max_memory: number }>('minecraft_settings', { id }),
+  setMinecraftSettings: (id: string, settings: MinecraftSettings) => call<void>('set_minecraft_settings', { id, settings }),
+  importFiles: (id: string, paths: string[]) => call<Installed>('import_files', { id, paths }),
+  setEnabled: (id: string, key: string, enabled: boolean) => call<Instance>('set_enabled', { id, key, enabled }),
+  removeMod: (id: string, key: string) => call<string[]>('remove_mod', { id, key }),
+  updates: (id: string) => call<{ key: string; version: string }[]>('check_updates', { id }),
+  play: (id: string) => call<void>('play', { id }),
+  openFolder: (id: string) => call<void>('open_folder', { id }),
+  setGameDir: (game: Game, dir: string | null) => call<void>('set_game_dir', { game, dir }),
+  share: (id: string, path: string) => call<string[]>('share_instance', { id, path }),
+  readShare: (path: string) => call<Share>('read_share', { path }),
   importShare: (path: string, name: string, task: string) =>
-    invoke<{ instance: Instance; missing: string[]; changed: string[] }>('import_share', { path, name, task }),
-  newerRelease: () => invoke<Release | null>('newer_release'),
-  installUpdate: (task: string) => invoke<void>('install_update', { task }),
-  duplicate: (id: string) => invoke<Instance>('duplicate_instance', { id }),
-  diagnose: (id: string) => invoke<Diagnosis>('diagnose', { id }),
-  openLog: (id: string) => invoke<void>('open_log', { id }),
-  shortcut: (id: string) => invoke<string>('create_shortcut', { id }),
-  takeRequested: () => invoke<string | null>('take_requested'),
-  setStats: (enabled: boolean) => invoke<void>('set_stats', { enabled }),
+    call<{ instance: Instance; missing: string[]; changed: string[] }>('import_share', { path, name, task }),
+  newerRelease: () => call<Release | null>('newer_release'),
+  installUpdate: (task: string) => call<void>('install_update', { task }),
+  duplicate: (id: string) => call<Instance>('duplicate_instance', { id }),
+  diagnose: (id: string) => call<Diagnosis>('diagnose', { id }),
+  openLog: (id: string) => call<void>('open_log', { id }),
+  shortcut: (id: string) => call<string>('create_shortcut', { id }),
+  takeRequested: () => call<string | null>('take_requested'),
+  setStats: (enabled: boolean) => call<void>('set_stats', { enabled }),
 }
 
 export const LOADERS: Record<Loader, string> = {
@@ -173,12 +178,10 @@ export const sortedGames = (state: AppState) =>
 const plain = (text: string) => text.normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '')
 export const matches = (game: Game, query: string) => plain(GAMES[game].name).includes(plain(query))
 
-export const KINDS: Record<Kind, string> = { mod: 'Mods', resourcepack: 'Packs de ressources', shader: 'Shaders' }
+export const kinds = (): [Kind, string][] => [['mod', t('Mods')], ['resourcepack', t('Packs de ressources')], ['shader', t('Shaders')]]
 
 export const detail = (i: Pick<Instance, 'game' | 'game_version' | 'loader'>) =>
   `${GAMES[i.game].name}${i.game_version && ` ${i.game_version}`}, ${LOADERS[i.loader]}`
 
 /** Les premiers noms d'une liste, puis « … » si elle est longue. */
 export const some = (names: string[], max = 5) => names.slice(0, max).join(', ') + (names.length > max ? '…' : '')
-
-export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`

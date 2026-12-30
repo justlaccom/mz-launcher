@@ -3,7 +3,8 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { FilePlus2, Package, Play, RefreshCw, Search, Settings2, Stethoscope } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, detail, plural, some, type AppState, type InstalledMod, type Instance, type Kind, type Progress } from '../api'
+import { api, detail, some, type AppState, type InstalledMod, type Instance, type Kind, type Progress } from '../api'
+import { say, t, tn } from '../i18n'
 import type { Tab } from '../menu'
 import { Catalog } from './Catalog'
 import { Diagnostic } from './Diagnostic'
@@ -58,8 +59,8 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
     if (!paths.length) return
     try {
       const { names, notes } = await api.importFiles(id, paths)
-      notify(`${names.join(', ')} ajouté`)
-      notes.forEach((note) => notify(note, true))
+      notify(t('Ajouté : {0}', names.join(', ')))
+      notes.forEach((note) => notify(say(note), true))
       setTab('mods')
     } catch (e) {
       notify(String(e), true)
@@ -78,15 +79,16 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
     return () => void stop.then((f) => f())
   }, [])
 
-  async function install(item: { key: string; name: string }, kind: Kind, verb = 'installé', version?: string) {
+  async function install(item: { key: string; name: string }, kind: Kind, update = false, version?: string) {
     const task = taskId(item.key)
     setTask(task, { task, label: item.name, ratio: null })
     try {
       const { names, missing, notes } = await api.install(id, item.key, kind, task, version)
       const extra = names.length - 1
-      notify(extra ? `${item.name} ${verb}, avec ${plural(extra, 'dépendance')}` : `${item.name} ${verb}`)
-      if (missing.length) notify(`Thunderstore ne propose plus ${plural(missing.length, 'mod')} de ce pack : ${some(missing)}. Le reste est installé.`, true)
-      notes.forEach((note) => notify(note, true))
+      const done = update ? t('{0} mis à jour', item.name) : t('{0} installé', item.name)
+      notify(extra ? `${done}, ${tn(extra, 'avec {0} dépendance', 'avec {0} dépendances')}` : done)
+      if (missing.length) notify(tn(missing.length, 'Thunderstore ne propose plus {0} mod de ce pack : {1}. Le reste est installé.', 'Thunderstore ne propose plus {0} mods de ce pack : {1}. Le reste est installé.', some(missing)), true)
+      notes.forEach((note) => notify(say(note), true))
       setUpdates(({ [item.key]: _, ...rest }) => rest)
     } catch (e) {
       notify(String(e), true)
@@ -96,7 +98,7 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
   }
 
   async function update(list: InstalledMod[]) {
-    for (const m of list) await install(m, m.kind, 'mis à jour')
+    for (const m of list) await install(m, m.kind, true)
   }
 
   async function toggle(m: InstalledMod, enabled: boolean) {
@@ -110,7 +112,8 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
   async function removeMod(m: InstalledMod) {
     try {
       const names = await api.removeMod(id, m.key)
-      notify(names.length > 1 ? `${m.name} retiré, avec ${plural(names.length - 1, 'dépendance')}` : `${m.name} retiré`)
+      const done = t('{0} retiré', m.name)
+      notify(names.length > 1 ? `${done}, ${tn(names.length - 1, 'avec {0} dépendance', 'avec {0} dépendances')}` : done)
     } catch (e) {
       notify(String(e), true)
     }
@@ -128,16 +131,16 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
   const updating = outdated.some((m) => taskOf(m.key))
 
   const sections: Section<Tab>[] = [
-    { id: 'mods', label: 'Mods', icon: Package, count: mods.length },
-    { id: 'catalog', label: 'Catalogue', icon: Search },
-    { id: 'diagnostic', label: 'Diagnostic', icon: Stethoscope },
-    { id: 'settings', label: 'Paramètres', icon: Settings2 },
+    { id: 'mods', label: t('Mods'), icon: Package, count: mods.length },
+    { id: 'catalog', label: t('Catalogue'), icon: Search },
+    { id: 'diagnostic', label: t('Diagnostic'), icon: Stethoscope },
+    { id: 'settings', label: t('Paramètres'), icon: Settings2 },
   ]
   const titles: Record<Tab, [string, string]> = {
-    mods: ['Mods', detail(instance)],
-    catalog: ['Catalogue', 'Les mods pour cet environnement, source par source.'],
-    diagnostic: ['Pourquoi ça plante', 'Ce que dit le journal de la dernière partie.'],
-    settings: ['Paramètres', detail(instance)],
+    mods: [t('Mods'), detail(instance)],
+    catalog: [t('Catalogue'), t('Les mods pour cet environnement, source par source.')],
+    diagnostic: [t('Pourquoi ça plante'), t('Ce que dit le journal de la dernière partie.')],
+    settings: [t('Paramètres'), detail(instance)],
   }
 
   return (
@@ -152,11 +155,11 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
         <>
           {noLauncher && (
             <p className="mb-3 px-1 text-soft">
-              Il faut le launcher officiel de Minecraft pour jouer. <LinkButton onClick={() => openUrl('https://www.minecraft.net/fr-fr/download')}>Le télécharger</LinkButton>
+              {t('Il faut le launcher officiel de Minecraft.')} <LinkButton onClick={() => openUrl('https://www.minecraft.net/download')}>{t('Le télécharger')}</LinkButton>
             </p>
           )}
           <Button look="primary" onClick={() => onPlay(instance)} disabled={locked || noLauncher} className="!h-10 w-full text-sm">
-            <Play size={14} fill="currentColor" /> {running ? 'En cours de jeu' : starting ? 'Démarrage' : 'Jouer'}
+            <Play size={14} fill="currentColor" /> {running ? t('En cours de jeu') : starting ? t('Démarrage') : t('Jouer')}
           </Button>
         </>
       }
@@ -165,20 +168,20 @@ export function InstancePage({ initial, initialTab, state, starting, tasks, setT
           <div className="flex gap-2">
             {outdated.length > 0 && (
               <Button onClick={() => update(outdated)} disabled={locked || updating}>
-                <RefreshCw size={14} className="text-warn" /> {updating ? 'Mise à jour en cours' : `Tout mettre à jour (${outdated.length})`}
+                <RefreshCw size={14} className="text-warn" /> {updating ? t('Mise à jour en cours') : t('Tout mettre à jour ({0})', outdated.length)}
               </Button>
             )}
-            <Button onClick={pickFiles} disabled={locked}><FilePlus2 size={14} /> Ajouter un fichier</Button>
+            <Button onClick={pickFiles} disabled={locked}><FilePlus2 size={14} /> {t('Ajouter un fichier')}</Button>
           </div>
         )
       }
     >
-      {running && tab !== 'settings' && <Notice className="mx-5 mt-4">Ferme le jeu pour modifier les mods de cet environnement.</Notice>}
-      {tab === 'mods' && <Installed instance={instance} updates={updates} taskOf={taskOf} locked={locked} onUpdate={(m) => update([m])} onToggle={toggle} onRemove={removeMod} onImport={pickFiles} onCatalog={() => setTab('catalog')} onVersion={(m, version) => install(m, m.kind, 'installé', version)} />}
-      {tab === 'catalog' && <Catalog instance={instance} taskOf={taskOf} locked={locked} notify={notify} onImport={pickFiles} onInstall={(item, kind, version) => install(item, kind, 'installé', version)} />}
+      {running && tab !== 'settings' && <Notice className="mx-5 mt-4">{t('Ferme le jeu pour modifier les mods de cet environnement.')}</Notice>}
+      {tab === 'mods' && <Installed instance={instance} updates={updates} taskOf={taskOf} locked={locked} onUpdate={(m) => update([m])} onToggle={toggle} onRemove={removeMod} onImport={pickFiles} onCatalog={() => setTab('catalog')} onVersion={(m, version) => install(m, m.kind, false, version)} />}
+      {tab === 'catalog' && <Catalog instance={instance} taskOf={taskOf} locked={locked} notify={notify} onImport={pickFiles} onInstall={(item, kind, version) => install(item, kind, false, version)} />}
       {tab === 'diagnostic' && <Diagnostic instance={instance} running={running} notify={notify} onToggle={toggle} />}
       {tab === 'settings' && <InstanceSettings instance={instance} locked={locked} notify={notify} onRenamed={reload} onDuplicate={() => onDuplicate(instance)} onShortcut={() => onShortcut(instance)} onDeleted={() => { refresh(); onDeleted() }} />}
-      {dropping && <div className="absolute inset-2 z-30 grid place-content-center rounded border-2 border-dashed border-accent bg-panel/95 text-base font-semibold">Dépose tes mods ici</div>}
+      {dropping && <div className="absolute inset-2 z-30 grid place-content-center rounded border-2 border-dashed border-accent bg-panel/95 text-base font-semibold">{t('Dépose tes mods ici')}</div>}
     </Page>
   )
 }

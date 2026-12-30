@@ -72,7 +72,7 @@ impl Share {
     }
 
     pub fn read(path: &Path) -> Result<Self> {
-        ensure!(path.metadata().context("Fichier introuvable")?.len() <= MAX_SIZE, "Ce fichier n'est pas un environnement partagé");
+        ensure!(path.metadata().context(tr!("Fichier introuvable"))?.len() <= MAX_SIZE, tr!("Ce fichier n'est pas un environnement partagé"));
         Self::parse(&std::fs::read(path)?)
     }
 
@@ -83,10 +83,10 @@ impl Share {
         struct Header {
             mz_launcher: u32,
         }
-        let unreadable = |_| anyhow!("Ce fichier n'est pas un environnement partagé par Mz Launcher");
+        let unreadable = |_| anyhow!(tr!("Ce fichier n'est pas un environnement partagé par Mz Launcher"));
         let header: Header = serde_json::from_slice(data).map_err(unreadable)?;
         if header.mz_launcher > FORMAT {
-            bail!("Ce fichier vient d'une version plus récente de Mz Launcher. Mets l'application à jour pour l'ouvrir.");
+            bail!(tr!("Ce fichier vient d'une version plus récente de Mz Launcher. Mets l'application à jour pour l'ouvrir."));
         }
         let share: Self = serde_json::from_slice(data).map_err(unreadable)?;
         let game = crate::unity::game(share.game);
@@ -99,7 +99,7 @@ impl Share {
             Source::Local => false,
         };
         let valid = plain(&share.loader_version) && (share.game_version.is_empty() || plain(&share.game_version)) && share.mods.iter().all(allowed);
-        ensure!(valid, "Ce fichier contient des valeurs refusées");
+        ensure!(valid, tr!("Ce fichier contient des valeurs refusées"));
         Ok(share)
     }
 }

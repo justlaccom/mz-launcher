@@ -112,7 +112,7 @@ pub async fn diagnose(l: App<'_>, id: String) -> Res<Diagnosis> {
 
 #[tauri::command]
 pub async fn open_log(app: AppHandle, l: App<'_>, id: String) -> Res<()> {
-    let log = l.log_path(&id).map_err(text)?.ok_or("Aucun journal pour la dernière partie")?;
+    let log = l.log_path(&id).map_err(text)?.ok_or_else(|| mz_core::tr!("Aucun journal pour la dernière partie"))?;
     app.opener().open_path(log.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -121,7 +121,7 @@ pub async fn open_log(app: AppHandle, l: App<'_>, id: String) -> Res<()> {
 pub async fn create_shortcut(app: AppHandle, l: App<'_>, id: String) -> Res<String> {
     let desktop = match std::env::var_os("MZ_DESKTOP_DIR") {
         Some(dir) => PathBuf::from(dir),
-        None => app.path().desktop_dir().map_err(|e| format!("Bureau introuvable : {e}"))?,
+        None => app.path().desktop_dir().map_err(|e| mz_core::tr!("Bureau introuvable : {0}", e))?,
     };
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let path = l.shortcut(&id, &desktop, &exe).await.map_err(text)?;

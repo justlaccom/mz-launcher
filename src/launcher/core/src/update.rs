@@ -63,7 +63,7 @@ pub async fn download(net: &Net, update: &Update, dir: &Path, on: OnProgress<'_>
 /// Démarre l'installateur : avancement affiché sans aucune question, puis réouverture de l'application.
 /// L'application doit se fermer juste après.
 pub fn start(installer: &Path) -> Result<()> {
-    std::process::Command::new(installer).args(["/P", "/R", "/UPDATE"]).spawn().context("L'installateur n'a pas pu démarrer")?;
+    std::process::Command::new(installer).args(["/P", "/R", "/UPDATE"]).spawn().context(tr!("L'installateur n'a pas pu démarrer"))?;
     Ok(())
 }
 

@@ -35,17 +35,17 @@ pub async fn releases(net: &Net) -> Result<Vec<ManifestVersion>> {
 /// Version majeure de Java demandée par cette version du jeu.
 pub async fn java_major(net: &Net, version: &str) -> Result<u32> {
     let all = releases(net).await?;
-    let v = all.iter().find(|v| v.id == version).with_context(|| format!("Minecraft {version} est introuvable"))?;
+    let v = all.iter().find(|v| v.id == version).with_context(|| tr!("Minecraft {0} est introuvable", version))?;
     let meta: Value = net.json(&v.url).await?;
     Ok(meta["javaVersion"]["majorVersion"].as_u64().unwrap_or(8) as u32)
 }
 
 /// L'icône officielle du jeu (le bloc d'herbe), sur les serveurs de Mojang.
 pub async fn icon_url(net: &Net) -> Result<String> {
-    let latest = releases(net).await?.into_iter().next().context("Aucune version de Minecraft")?;
+    let latest = releases(net).await?.into_iter().next().context(tr!("Aucune version de Minecraft"))?;
     let meta: Value = net.json(&latest.url).await?;
-    let index: Value = net.json(meta["assetIndex"]["url"].as_str().context("Ressources de Minecraft introuvables")?).await?;
-    let hash = index["objects"]["icons/icon_256x256.png"]["hash"].as_str().filter(|h| h.len() == 40).context("Icône de Minecraft introuvable")?;
+    let index: Value = net.json(meta["assetIndex"]["url"].as_str().context(tr!("Ressources de Minecraft introuvables"))?).await?;
+    let hash = index["objects"]["icons/icon_256x256.png"]["hash"].as_str().filter(|h| h.len() == 40).context(tr!("Icône de Minecraft introuvable"))?;
     Ok(format!("https://resources.download.minecraft.net/{}/{hash}", &hash[..2]))
 }
 
@@ -172,13 +172,13 @@ fn edit_profiles(mc_dir: &Path, edit: impl Fn(&mut serde_json::Map<String, Value
         let mut doc = match std::fs::read(&path) {
             // Un fichier illisible n'est jamais écrasé : il contient les profils du joueur.
             Ok(raw) => serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw))
-                .with_context(|| format!("{} est illisible", path.display()))?,
+                .with_context(|| tr!("{0} est illisible", path.display()))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({ "profiles": {}, "settings": {}, "version": 3 }),
-            Err(e) => return Err(e).with_context(|| format!("Lecture de {} impossible", path.display())),
+            Err(e) => return Err(e).with_context(|| tr!("Lecture de {0} impossible", path.display())),
         };
-        let root = doc.as_object_mut().with_context(|| format!("{} est illisible", path.display()))?;
+        let root = doc.as_object_mut().with_context(|| tr!("{0} est illisible", path.display()))?;
         let profiles = root.entry("profiles").or_insert_with(|| json!({}));
-        edit(profiles.as_object_mut().with_context(|| format!("{} est illisible", path.display()))?);
+        edit(profiles.as_object_mut().with_context(|| tr!("{0} est illisible", path.display()))?);
         write_atomic(&path, &serde_json::to_vec_pretty(&doc)?)?;
     }
     Ok(())
@@ -207,7 +207,7 @@ pub fn launcher_found() -> bool {
 }
 
 pub fn open_launcher() -> Result<()> {
-    let mut cmd = match official().context("Le launcher officiel de Minecraft n'est pas installé")? {
+    let mut cmd = match official().context(tr!("Le launcher officiel de Minecraft n'est pas installé"))? {
         Official::Exe(exe) => std::process::Command::new(exe),
         Official::Store => {
             let mut c = std::process::Command::new("explorer.exe");
@@ -215,7 +215,7 @@ pub fn open_launcher() -> Result<()> {
             c
         }
     };
-    cmd.spawn().context("Le launcher officiel n'a pas pu s'ouvrir")?;
+    cmd.spawn().context(tr!("Le launcher officiel n'a pas pu s'ouvrir"))?;
     Ok(())
 }
 

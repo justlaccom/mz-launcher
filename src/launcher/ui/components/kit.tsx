@@ -1,6 +1,7 @@
 import { Search, X } from 'lucide-react'
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import type { Progress } from '../api'
+import { say, t } from '../i18n'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'primary' | 'plain' | 'quiet' | 'danger' }
 
@@ -26,7 +27,7 @@ export function LinkButton(props: ButtonHTMLAttributes<HTMLButtonElement>) {
 }
 
 export function Notice({ className = '', children }: { className?: string; children: ReactNode }) {
-  return <p className={`rounded border-l-2 border-warn bg-raised px-3 py-2 ${className}`}>{children}</p>
+  return <p className={`rounded border-s-2 border-warn bg-raised px-3 py-2 ${className}`}>{children}</p>
 }
 
 /** Tableau dont l'en-tête reste visible au défilement. */
@@ -40,8 +41,8 @@ export function Table({ head, children, busy }: { head: ReactNode; children: Rea
     </div>
   )
 }
-export const th = 'border-b border-line px-3 py-2 text-left text-xs font-semibold text-soft first:pl-5 last:pr-5'
-export const td = 'border-b border-line/60 px-3 py-2 first:pl-5 last:pr-5'
+export const th = 'border-b border-line px-3 py-2 text-start text-xs font-semibold text-soft first:ps-5 last:pe-5'
+export const td = 'border-b border-line/60 px-3 py-2 first:ps-5 last:pe-5'
 
 export function IconButton({ label, className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
@@ -72,7 +73,7 @@ export function Dialog({ title, onClose, busy, wide, children }: { title: string
     >
       <div className="mb-4 flex items-start justify-between gap-4">
         <h2 className="text-base font-semibold">{title}</h2>
-        <IconButton label="Fermer" onClick={onClose} disabled={busy} className="-mt-1 -mr-2">
+        <IconButton label={t('Fermer')} onClick={onClose} disabled={busy} className="-mt-1 -me-2">
           <X size={18} />
         </IconButton>
       </div>
@@ -86,7 +87,7 @@ export function ProgressBar({ progress }: { progress?: Progress }) {
   return (
     <div role="status">
       <div className="mb-1.5 flex justify-between gap-3">
-        <span className="truncate">{progress?.label ?? 'Démarrage'}</span>
+        <span className="truncate">{progress ? say(progress.label) : t('Démarrage')}</span>
         {ratio !== null && <span className="tabular-nums">{Math.round(ratio * 100)} %</span>}
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-raised">
@@ -110,7 +111,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
           role="radio"
           aria-checked={value === id}
           onClick={() => onChange(id)}
-          className={`h-[30px] border-r border-line px-3 font-medium transition-colors duration-100 last:border-r-0 focus-visible:-outline-offset-2 ${value === id ? 'bg-hover text-ink' : 'text-soft hover:bg-raised hover:text-ink'}`}
+          className={`h-[30px] border-e border-line px-3 font-medium transition-colors duration-100 last:border-e-0 focus-visible:-outline-offset-2 ${value === id ? 'bg-hover text-ink' : 'text-soft hover:bg-raised hover:text-ink'}`}
         >
           {text}
         </button>
@@ -130,7 +131,7 @@ export function Switch({ checked, label, onChange, disabled }: { checked: boolea
       onClick={() => onChange(!checked)}
       className={`relative block h-[18px] w-8 shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50 ${checked ? 'bg-ok' : 'bg-[#4b4e55]'}`}
     >
-      <span className={`absolute top-0.5 left-0.5 size-3.5 rounded-full bg-white transition-transform duration-150 ${checked ? 'translate-x-3.5' : ''}`} />
+      <span className={`absolute top-0.5 start-0.5 size-3.5 rounded-full bg-white transition-transform duration-150 ${checked ? 'translate-x-3.5 rtl:-translate-x-3.5' : ''}`} />
     </button>
   )
 }
@@ -151,8 +152,8 @@ export function SearchField({ value, placeholder, onChange, autoFocus }: { value
   return (
     <label className="relative block min-w-44 flex-1">
       <span className="sr-only">{placeholder}</span>
-      <Search size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-soft" />
-      <input type="search" autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={`${field} pl-8`} />
+      <Search size={14} className="absolute top-1/2 start-2.5 -translate-y-1/2 text-soft" />
+      <input type="search" autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={`${field} ps-8`} />
     </label>
   )
 }

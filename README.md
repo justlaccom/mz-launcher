@@ -6,7 +6,7 @@ Des environnements de mods séparés pour **99 jeux**, créés en quelques clics
 
 ![Les mods installés dans un environnement](docs/mods.png)
 
-*English: a Windows mod launcher that keeps each modded setup in its own isolated environment, for 99 games: Minecraft, Schedule I, Lethal Company, Valheim, Risk of Rain 2, R.E.P.O. and more. The interface is in French; contributions to translate it are welcome.*
+*English: a Windows mod launcher that keeps each modded setup in its own isolated environment, for 99 games: Minecraft, Schedule I, Lethal Company, Valheim, Risk of Rain 2, R.E.P.O. and more. The app is available in 16 languages.*
 
 ## Ce qu'il fait
 
@@ -19,7 +19,7 @@ Des environnements de mods séparés pour **99 jeux**, créés en quelques clics
 | Lancement | Direct, Steam ouvert | Par le launcher officiel, avec un profil dédié |
 | Sauvegardes | Communes à tous les environnements | Propres à chaque environnement |
 
-Le catalogue montre aussi les mods qui n'ont pas de version pour l'environnement, avec la raison, et chacun peut choisir la version à installer : une version choisie à la main reste en place lors des mises à jour.
+Le catalogue ne montre au départ que les mods compatibles avec l'environnement. En décochant « Compatibles seulement », les autres apparaissent avec la raison, et chacun peut choisir la version à installer : une version choisie à la main reste en place lors des mises à jour.
 
 Les dépendances sont installées automatiquement, et retirées quand plus aucun mod n'en a besoin. Un mod peut être désactivé sans être supprimé. Avec Minecraft, Iris (Oculus avec Forge) s'installe avec le premier shader, et la mémoire, la taille de la fenêtre et Java se règlent par environnement.
 
@@ -32,6 +32,12 @@ Pour essayer sans casser ce qui marche :
 Un environnement se partage avec un petit fichier `.mz` : il contient la liste des mods et leurs versions, mais aucun mod ni réglage. Celui qui l'ouvre télécharge les mêmes mods depuis Thunderstore, GameBanana ou Modrinth. Les mods ajoutés à la main n'y sont pas.
 
 L'application cherche une nouvelle version au démarrage puis toutes les cinq minutes, et se met à jour en un clic. L'installateur vient des versions publiées ici, et son empreinte SHA-256 est vérifiée avant de le lancer.
+
+## Langues
+
+L'application est traduite en 16 langues : français, anglais, espagnol, portugais du Brésil, allemand, italien, néerlandais, polonais, turc, russe, arabe, hindi, indonésien, chinois simplifié, japonais et coréen. Elle suit la langue de Windows (anglais à défaut) et se change avec le globe en bas à gauche.
+
+La phrase française sert de clé : les traductions sont dans [`src/launcher/ui/locales`](src/launcher/ui/locales), un fichier par langue. La compilation s'arrête si une phrase manque ou si un `{0}` disparaît. Les corrections sont bienvenues.
 
 ## Statistiques
 

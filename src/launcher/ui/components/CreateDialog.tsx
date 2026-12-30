@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, GAMES, isReady, LOADERS, sortedGames, type AppState, type Game, type Instance, type Loader, type Progress } from '../api'
+import { t } from '../i18n'
 import { GameLogo } from './GameArt'
 import { Button, Dialog, field, LinkButton, Notice, ProgressBar, Segmented } from './kit'
 
@@ -39,7 +40,7 @@ export function CreateDialog({ state, initialGame, progress, onClose, onCreated,
     }
   }, [game, loader])
 
-  const fallback = `Mon ${gameName}`.slice(0, 40).trim()
+  const fallback = t('Mon {0}', gameName).slice(0, 40).trim()
   const missingGame = !!steam && !isReady(state, game)
 
   async function submit(e: FormEvent) {
@@ -56,58 +57,58 @@ export function CreateDialog({ state, initialGame, progress, onClose, onCreated,
 
   const title = 'mb-1.5 block font-semibold'
   return (
-    <Dialog title="Nouvel environnement" onClose={onClose} busy={busy} wide>
+    <Dialog title={t('Nouvel environnement')} onClose={onClose} busy={busy} wide>
       <form onSubmit={submit}>
         <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
           <div>
-            <p className={title}>Jeu</p>
-            <div role="radiogroup" aria-label="Jeu" className="grid max-h-60 grid-cols-3 gap-2 overflow-y-auto">
+            <p className={title}>{t('Jeu')}</p>
+            <div role="radiogroup" aria-label={t('Jeu')} className="grid max-h-60 grid-cols-3 gap-2 overflow-y-auto">
               {games.map((g) => (
-                <button key={g} type="button" role="radio" aria-checked={game === g} onClick={() => setGame(g)} className={`flex min-w-0 items-center gap-2.5 rounded border p-2 text-left font-semibold transition-colors duration-100 ${game === g ? 'border-ink bg-raised' : 'border-line text-soft hover:border-soft hover:text-ink'}`}>
+                <button key={g} type="button" role="radio" aria-checked={game === g} onClick={() => setGame(g)} className={`flex min-w-0 items-center gap-2.5 rounded border p-2 text-start font-semibold transition-colors duration-100 ${game === g ? 'border-ink bg-raised' : 'border-line text-soft hover:border-soft hover:text-ink'}`}>
                   <GameLogo game={g} className="size-8" />
                   <span className="min-w-0 leading-tight">{GAMES[g].name}</span>
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-soft">Les jeux trouvés sur ce PC. Le tien n'y est pas ? <LinkButton onClick={onGames}>Voir tous les jeux</LinkButton></p>
+            <p className="mt-2 text-soft">{t("Les jeux trouvés sur ce PC. Le tien n'y est pas ?")} <LinkButton onClick={onGames}>{t('Voir tous les jeux')}</LinkButton></p>
           </div>
           <label className="block">
-            <span className={title}>Nom</span>
+            <span className={title}>{t('Nom')}</span>
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={fallback} maxLength={40} className={field} />
           </label>
           {!steam && (
             <div>
-              <p className={title}>Chargeur de mods</p>
-              <Segmented label="Chargeur de mods" value={mcLoader} options={MC_LOADERS.map((l) => [l, LOADERS[l]])} onChange={setMcLoader} />
-              {loader === 'fabric' && <p className="mt-1.5 text-soft">Fabric API, nécessaire à presque tous les mods Fabric, est installée avec.</p>}
+              <p className={title}>{t('Chargeur de mods')}</p>
+              <Segmented label={t('Chargeur de mods')} value={mcLoader} options={MC_LOADERS.map((l) => [l, LOADERS[l]])} onChange={setMcLoader} />
+              {loader === 'fabric' && <p className="mt-1.5 text-soft">{t('Fabric API, nécessaire à presque tous les mods Fabric, est installée avec.')}</p>}
             </div>
           )}
           <label className="block">
-            <span className={title}>{steam ? `Version de ${LOADERS[loader]}` : 'Version de Minecraft'}</span>
+            <span className={title}>{t('Version de {0}', steam ? LOADERS[loader] : 'Minecraft')}</span>
             <select value={version} onChange={(e) => setVersion(e.target.value)} disabled={!versions.length} className={field}>
-              {!versions.length && <option value="">{error ? 'Versions indisponibles' : 'Chargement des versions'}</option>}
+              {!versions.length && <option value="">{error ? t('Versions indisponibles') : t('Chargement des versions')}</option>}
               {versions.map((v, i) => (
                 <option key={v} value={v}>
                   {v}
-                  {i === 0 && ' (la plus récente)'}
+                  {i === 0 && ` (${t('la plus récente')})`}
                 </option>
               ))}
             </select>
           </label>
           {missingGame && (
             <Notice>
-              {gameName} n'a pas été trouvé dans tes bibliothèques Steam. <LinkButton onClick={onGames}>Indiquer son dossier</LinkButton>
+              {t("{0} n'a pas été trouvé dans tes bibliothèques Steam.", gameName)} <LinkButton onClick={onGames}>{t('Indiquer son dossier')}</LinkButton>
             </Notice>
           )}
-          {steam && !steam.tested && !missingGame && <p className="text-soft">L'installation des mods est vérifiée pour ce jeu, mais nous n'avons pas pu le lancer nous-mêmes.</p>}
+          {steam && !steam.tested && !missingGame && <p className="text-soft">{t("L'installation des mods est vérifiée pour ce jeu, mais nous n'avons pas pu le lancer nous-mêmes.")}</p>}
           {error && <p role="alert" className="text-alert select-text">{error}</p>}
           <div className="mt-1 flex min-h-9 items-center justify-end gap-2">
             {busy ? (
               <div className="flex-1"><ProgressBar progress={progress} /></div>
             ) : (
               <>
-                <Button onClick={onClose}>Annuler</Button>
-                <Button look="primary" type="submit" disabled={!version || missingGame}>Créer l'environnement</Button>
+                <Button onClick={onClose}>{t('Annuler')}</Button>
+                <Button look="primary" type="submit" disabled={!version || missingGame}>{t("Créer l'environnement")}</Button>
               </>
             )}
           </div>

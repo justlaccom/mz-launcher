@@ -126,8 +126,8 @@ fn failures(lines: &[&str], loader: Loader) -> Vec<Failure> {
         match loader {
             Loader::MelonLoader => {
                 // Blocs « - 'X' is missing the following dependencies: » suivis d'une liste.
-                for (marker, label) in
-                    [("' is missing the following dependencies", "Il manque"), ("' is incompatible with the following", "Incompatible avec")]
+                for (marker, clash) in
+                    [("' is missing the following dependencies", false), ("' is incompatible with the following", true)]
                 {
                     if !trimmed.contains(marker) {
                         continue;
@@ -139,7 +139,9 @@ fn failures(lines: &[&str], loader: Loader) -> Vec<Failure> {
                         .take_while(|l| l.starts_with("- '") && !l.contains("' is "))
                         .filter_map(|l| between(l, "'", '\''))
                         .collect();
-                    found.push(Failure { line: i, who, reason: format!("{label} : {}", list.join(", ")) });
+                    let list = list.join(", ");
+                    let reason = if clash { tr!("Incompatible avec : {0}", list) } else { tr!("Il manque : {0}", list) };
+                    found.push(Failure { line: i, who, reason });
                 }
                 // « - 'X' is incompatible: » : la raison est à la ligne suivante.
                 if trimmed.ends_with("' is incompatible:") {
@@ -180,7 +182,7 @@ fn failures(lines: &[&str], loader: Loader) -> Vec<Failure> {
                 // Forge et NeoForge : « Mod ID: 'x', Requested by: 'y', … »
                 if let Some(who) = between(trimmed, "Requested by: '", '\'') {
                     let needed = between(trimmed, "Mod ID: '", '\'').unwrap_or_default();
-                    found.push(Failure { line: i, who, reason: format!("Il manque : {needed}") });
+                    found.push(Failure { line: i, who, reason: tr!("Il manque : {0}", needed) });
                 }
             }
         }
@@ -339,7 +341,7 @@ Some Melons are missing dependencies, which you may have to install.
         let found = analyze(log, Loader::MelonLoader, &mods);
         let names: Vec<(&str, bool, usize)> = found.suspects.iter().map(|s| (s.name.as_str(), s.failed, s.errors)).collect();
         assert_eq!(names, [("Based", true, 1), ("Personnel", true, 0), ("Casse", true, 0), ("S1API Forked", false, 1)]);
-        assert_eq!(found.suspects[1].reason, "Il manque : Sideload");
+        assert_eq!(crate::tr::plain(&found.suspects[1].reason), "Il manque : Sideload");
         assert_eq!(found.other_errors, 1, "{:?}", found.samples);
     }
 

@@ -234,11 +234,11 @@ impl Profile {
     pub fn pick(&self, wanted: Option<u64>) -> Result<&File> {
         match wanted {
             // Demandé par son numéro, un ancien fichier reste installable.
-            Some(id) => self.safe_files().into_iter().find(|f| f.id == id).context("Ce fichier n'est plus proposé par GameBanana"),
+            Some(id) => self.safe_files().into_iter().find(|f| f.id == id).context(tr!("Ce fichier n'est plus proposé par GameBanana")),
             None => match self.files().as_slice() {
                 [only] => Ok(only),
-                [] => bail!("« {} » n'a aucun fichier à installer", self.name),
-                _ => bail!("« {} » propose plusieurs fichiers : choisis-en un dans le catalogue", self.name),
+                [] => bail!(tr!("« {0} » n'a aucun fichier à installer", self.name)),
+                _ => bail!(tr!("« {0} » propose plusieurs fichiers : choisis-en un dans le catalogue", self.name)),
             },
         }
     }
@@ -314,10 +314,10 @@ fn thunderstore_key(url: &str) -> Option<String> {
 pub async fn profile(net: &Net, game: u32, id: u64) -> Result<Profile> {
     let profile: Profile = net.json(&format!("{API}/Mod/{id}/ProfilePage")).await?;
     if profile.game.id != game {
-        bail!("Ce mod GameBanana n'est pas fait pour ce jeu");
+        bail!(tr!("Ce mod GameBanana n'est pas fait pour ce jeu"));
     }
     if profile.trashed || profile.withheld || profile.private {
-        bail!("« {} » n'est plus proposé par GameBanana", profile.name);
+        bail!(tr!("« {0} » n'est plus proposé par GameBanana", profile.name));
     }
     Ok(profile)
 }

@@ -2,6 +2,16 @@
 
 La section de chaque version est publiée sur GitHub et affichée dans la fenêtre de mise à jour de l'application.
 
+## 0.5.5
+
+- L'application est disponible en 16 langues : français, anglais, espagnol, portugais du Brésil, allemand, italien, néerlandais, polonais, turc, russe, arabe, hindi, indonésien, chinois simplifié, japonais et coréen. Elle suit la langue de Windows, et se change avec le globe en bas à gauche.
+- La case « Compatibles seulement » du catalogue est cochée par défaut.
+
+<!-- en -->
+
+- The app now speaks 16 languages: French, English, Spanish, Brazilian Portuguese, German, Italian, Dutch, Polish, Turkish, Russian, Arabic, Hindi, Indonesian, Simplified Chinese, Japanese and Korean. It follows the Windows language, and the globe at the bottom left changes it.
+- The "Compatible only" box of the catalog is now ticked by default.
+
 ## 0.5.4
 
 - Le catalogue montre aussi les mods qui n'ont pas de version pour ton environnement, avec la raison. Une case « Compatibles seulement » les masque.

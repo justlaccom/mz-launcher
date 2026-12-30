@@ -48,7 +48,7 @@ pub async fn game_versions(net: &Net, loader: Loader) -> Result<Vec<String>> {
             let list: Promos = net.json(FORGE).await?;
             list.promos.keys().filter_map(|k| k.rsplit_once('-').map(|(v, _)| v.to_owned())).collect()
         }
-        Loader::MelonLoader | Loader::BepInEx => bail!("{} ne concerne pas Minecraft", loader.name()),
+        Loader::MelonLoader | Loader::BepInEx => bail!(tr!("{0} ne concerne pas Minecraft", loader.name())),
     };
     let mut out: Vec<String> = releases.into_iter().map(|v| v.id).filter(|id| supported.contains(id)).collect();
     if loader == Loader::Forge {
@@ -77,7 +77,7 @@ fn neoforge_game(version: &str) -> Option<String> {
 
 /// Version conseillée du chargeur pour cette version du jeu.
 pub async fn recommended(net: &Net, loader: Loader, game: &str) -> Result<String> {
-    let none = || format!("{} n'est pas disponible pour Minecraft {game}", loader.name());
+    let none = || tr!("{0} n'est pas disponible pour Minecraft {1}", loader.name(), game);
     match loader {
         Loader::Fabric | Loader::Quilt => {
             let base = if loader == Loader::Fabric { FABRIC } else { QUILT };
@@ -105,7 +105,7 @@ pub async fn recommended(net: &Net, loader: Loader, game: &str) -> Result<String
             let get = |channel: &str| list.promos.get(&format!("{game}-{channel}")).cloned();
             get("recommended").or_else(|| get("latest")).with_context(none)
         }
-        Loader::MelonLoader | Loader::BepInEx => bail!("{} ne concerne pas Minecraft", loader.name()),
+        Loader::MelonLoader | Loader::BepInEx => bail!(tr!("{0} ne concerne pas Minecraft", loader.name())),
     }
 }
 
@@ -130,10 +130,10 @@ pub async fn install(
 ) -> Result<String> {
     match loader {
         Loader::Fabric | Loader::Quilt => {
-            step(on, format!("Installation de {}", loader.name()));
+            step(on, tr!("Installation de {0}", loader.name()));
             let base = if loader == Loader::Fabric { FABRIC } else { QUILT };
             let profile: Value = net.json(&format!("{base}/versions/loader/{game}/{version}/profile/json")).await?;
-            let id = profile["id"].as_str().context("Profil de chargeur invalide")?.to_owned();
+            let id = profile["id"].as_str().context(tr!("Profil de chargeur invalide"))?.to_owned();
             crate::files::safe_name(&id)?;
             write_atomic(
                 &mc_dir.join("versions").join(&id).join(format!("{id}.json")),
@@ -152,7 +152,7 @@ pub async fn install(
             let url = format!("https://maven.minecraftforge.net/net/minecraftforge/forge/{full}/forge-{full}-installer.jar");
             run_installer(net, root, mc_dir, "Forge", &url, game, on).await
         }
-        Loader::MelonLoader | Loader::BepInEx => bail!("{} ne concerne pas Minecraft", loader.name()),
+        Loader::MelonLoader | Loader::BepInEx => bail!(tr!("{0} ne concerne pas Minecraft", loader.name())),
     }
 }
 
@@ -176,7 +176,7 @@ async fn run_installer(
         let target = work.join("minecraft");
         write_atomic(&target.join("launcher_profiles.json"), br#"{"profiles":{}}"#)?;
 
-        step(on, format!("Installation de {name}, une à deux minutes"));
+        step(on, tr!("Installation de {0}, une à deux minutes", name));
         let mut cmd = tokio::process::Command::new(&java);
         cmd.arg("-Djava.awt.headless=true").arg("-jar").arg(&jar).arg("--installClient").arg(&target);
         cmd.current_dir(&work).stdin(std::process::Stdio::null()).kill_on_drop(true);
@@ -184,13 +184,13 @@ async fn run_installer(
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         let out = tokio::time::timeout(std::time::Duration::from_secs(900), cmd.output())
             .await
-            .with_context(|| format!("L'installation de {name} a pris trop de temps"))?
-            .context("Java n'a pas pu démarrer")?;
+            .with_context(|| tr!("L'installation de {0} a pris trop de temps", name))?
+            .context(tr!("Java n'a pas pu démarrer"))?;
         let id = installed_version(&target);
         if !out.status.success() || id.is_none() {
             let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
             let tail: Vec<&str> = text.lines().rev().filter(|l| !l.trim().is_empty()).take(3).collect();
-            bail!("L'installateur de {name} a échoué : {}", tail.into_iter().rev().collect::<Vec<_>>().join(" / "));
+            bail!(tr!("L'installateur de {0} a échoué : {1}", name, tail.into_iter().rev().collect::<Vec<_>>().join(" / ")));
         }
         for dir in ["libraries", "versions"] {
             let (from, to) = (target.join(dir), mc_dir.join(dir));
@@ -198,7 +198,7 @@ async fn run_installer(
                 tokio::task::spawn_blocking(move || merge_tree(&from, &to)).await??;
             }
         }
-        id.context("Version installée introuvable")
+        id.context(tr!("Version installée introuvable"))
     }
     .await;
     let _ = tokio::fs::remove_dir_all(&work).await;

@@ -40,7 +40,7 @@ impl Net {
     pub async fn bytes(&self, url: &str) -> Result<Vec<u8>> {
         let res = self.client.get(url).send().await.with_context(|| unreachable_host(url))?;
         if !res.status().is_success() {
-            bail!("{} a répondu {}", host(url), res.status());
+            bail!(tr!("{0} a répondu {1}", host(url), res.status()));
         }
         Ok(res.bytes().await.with_context(|| unreachable_host(url))?.to_vec())
     }
@@ -49,14 +49,14 @@ impl Net {
         let request = self.client.post(url).header(reqwest::header::USER_AGENT, agent).timeout(std::time::Duration::from_secs(10));
         let res = request.json(body).send().await.with_context(|| unreachable_host(url))?;
         if !res.status().is_success() {
-            bail!("{} a répondu {}", host(url), res.status());
+            bail!(tr!("{0} a répondu {1}", host(url), res.status()));
         }
         Ok(())
     }
 
     pub async fn json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
         let body = self.bytes(url).await?;
-        serde_json::from_slice(&body).with_context(|| format!("Réponse inattendue de {}", host(url)))
+        serde_json::from_slice(&body).with_context(|| tr!("Réponse inattendue de {0}", host(url)))
     }
 
     pub async fn json_query<T: DeserializeOwned>(&self, url: &str, query: &[(&str, String)]) -> Result<T> {
@@ -68,13 +68,13 @@ impl Net {
     pub async fn download(&self, url: &str, dest: &Path, sum: &Checksum, label: &str, on: OnProgress<'_>) -> Result<()> {
         let res = self.client.get(url).send().await.with_context(|| unreachable_host(url))?;
         if !res.status().is_success() {
-            bail!("Téléchargement de {label} impossible : {} a répondu {}", host(url), res.status());
+            bail!(tr!("Téléchargement de {0} impossible : {1} a répondu {2}", label, host(url), res.status()));
         }
         let total = res.content_length().filter(|t| *t > 0);
         if let Some(parent) = dest.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        let mut name = dest.file_name().context("Nom de fichier vide")?.to_os_string();
+        let mut name = dest.file_name().context(tr!("Nom de fichier vide"))?.to_os_string();
         name.push(".part");
         let part = dest.with_file_name(name);
 
@@ -83,7 +83,7 @@ impl Net {
         let (mut done, mut shown) = (0u64, -1i64);
         let mut stream = res.bytes_stream();
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.with_context(|| format!("Téléchargement de {label} interrompu"))?;
+            let chunk = chunk.with_context(|| tr!("Téléchargement de {0} interrompu", label))?;
             file.write_all(&chunk).await?;
             hash.update(&chunk);
             done += chunk.len() as u64;
@@ -91,7 +91,7 @@ impl Net {
             let percent = ratio.map_or(0, |r| (r * 100.0) as i64);
             if percent != shown {
                 shown = percent;
-                on(Progress { label: format!("Téléchargement de {label}"), ratio });
+                on(Progress { label: tr!("Téléchargement de {0}", label), ratio });
             }
         }
         file.flush().await?;
@@ -99,7 +99,7 @@ impl Net {
 
         if !hash.matches(sum) {
             let _ = tokio::fs::remove_file(&part).await;
-            bail!("Le fichier téléchargé pour {label} est corrompu. Réessaie.");
+            bail!(tr!("Le fichier téléchargé pour {0} est corrompu. Réessaie.", label));
         }
         tokio::fs::rename(&part, dest).await?;
         Ok(())
@@ -111,7 +111,7 @@ fn host(url: &str) -> String {
 }
 
 fn unreachable_host(url: &str) -> String {
-    format!("Impossible de joindre {}. Vérifie ta connexion Internet", host(url))
+    tr!("Impossible de joindre {0}. Vérifie ta connexion Internet", host(url))
 }
 
 enum Hash {

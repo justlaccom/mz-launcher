@@ -111,7 +111,7 @@ impl Launcher {
         let def = steam_game(game)?;
         let mut settings = self.store.settings();
         match dir {
-            Some(d) if !def.is_dir(&d) => bail!("« {} » n'est pas dans ce dossier. Choisis celui qui contient le jeu.", def.exe),
+            Some(d) if !def.is_dir(&d) => bail!(tr!("« {0} » n'est pas dans ce dossier. Choisis celui qui contient le jeu.", def.exe)),
             Some(d) => settings.game_dirs.insert(game, d.to_string_lossy().into_owned()),
             None => settings.game_dirs.remove(&game),
         };
@@ -135,7 +135,7 @@ impl Launcher {
     async fn loader_package(&self, game: &UnityGame, backend: Backend) -> Result<thunderstore::Package> {
         let (community, key) = game.loader_source(backend);
         let catalog = self.catalog(community).await?;
-        thunderstore::find(&catalog, key).cloned().with_context(|| format!("{} est absent du catalogue de {}", game.loader.name(), game.name))
+        thunderstore::find(&catalog, key).cloned().with_context(|| tr!("{0} est absent du catalogue de {1}", game.loader.name(), game.name))
     }
 
     /// Versions du chargeur d'un jeu Steam, de la plus récente à la plus ancienne.
@@ -283,7 +283,7 @@ impl Launcher {
             }
             if !m.enabled {
                 let loader = inst.loader;
-                let placed = inst.mods.iter_mut().find(|x| x.key == m.key).context("Mod introuvable après son installation")?;
+                let placed = inst.mods.iter_mut().find(|x| x.key == m.key).context(tr!("Mod introuvable après son installation"))?;
                 self.toggle_files(&inst.id, loader, placed, false)?;
                 self.store.save(inst)?;
             }
@@ -298,25 +298,25 @@ impl Launcher {
         }
         let steam_dir = self
             .game_dir(inst.game)
-            .with_context(|| format!("{} est introuvable. Installe-le avec Steam ou indique son dossier dans « Jeux ».", game.name))?;
-        step(on, "Préparation du jeu");
+            .with_context(|| tr!("{0} est introuvable. Installe-le avec Steam ou indique son dossier dans « Jeux ».", game.name))?;
+        step(on, tr!("Préparation du jeu"));
         let dir = self.store.game_dir(&inst.id);
         game.mirror(&steam_dir, &dir)?;
         let backend = unity::backend(&dir);
         inst.backend = Some(backend);
 
-        step(on, "Lecture du catalogue");
+        step(on, tr!("Lecture du catalogue"));
         let package = self.loader_package(game, backend).await?;
         if inst.loader_version.is_empty() {
             inst.loader_version = package.latest.version_number.clone();
         } else if !package.versions.contains(&inst.loader_version) {
-            bail!("Cette version de {name} n'existe pas");
+            bail!(tr!("Cette version de {0} n'existe pas", name));
         }
         let archive = self.store.cache().join(format!("{}-{}.zip", package.full_name, safe_name(&inst.loader_version)?));
         if !archive.is_file() {
             self.net.download(&package.download_url(&inst.loader_version), &archive, &Checksum::None, name, on).await?;
         }
-        step(on, format!("Installation de {name}"));
+        step(on, tr!("Installation de {0}", name));
         let installed = tokio::task::spawn_blocking({
             let archive = archive.clone();
             move || unity::install_loader(loader, &archive, &dir)
@@ -330,7 +330,7 @@ impl Launcher {
 
     async fn prepare_minecraft(&self, inst: &mut Instance, on: OnProgress<'_>) -> Result<()> {
         if inst.game_version.is_empty() {
-            bail!("Choisis une version de Minecraft");
+            bail!(tr!("Choisis une version de Minecraft"));
         }
         if inst.loader_version.is_empty() {
             inst.loader_version = loaders::recommended(&self.net, inst.loader, &inst.game_version).await?;
@@ -350,7 +350,7 @@ impl Launcher {
         for kind in [Kind::Mod, Kind::ResourcePack, Kind::Shader] {
             fs::create_dir_all(game.join(kind.folder()))?;
         }
-        step(on, "Ajout du profil dans le launcher officiel");
+        step(on, tr!("Ajout du profil dans le launcher officiel"));
         minecraft::upsert_profile(&self.minecraft_dir, inst, &game)
     }
 
@@ -400,7 +400,7 @@ impl Launcher {
     pub fn minecraft_settings(&self, id: &str) -> Result<MinecraftSettings> {
         let inst = self.store.load(id)?;
         if inst.game != Game::MINECRAFT {
-            bail!("Ces réglages ne concernent que Minecraft");
+            bail!(tr!("Ces réglages ne concernent que Minecraft"));
         }
         Ok(MinecraftSettings { settings: minecraft::profile_settings(&self.minecraft_dir, &inst), max_memory: minecraft::total_memory() })
     }
@@ -409,7 +409,7 @@ impl Launcher {
         let _guard = self.writing.lock().await;
         let mut inst = self.store.load(id)?;
         if inst.game != Game::MINECRAFT {
-            bail!("Ces réglages ne concernent que Minecraft");
+            bail!(tr!("Ces réglages ne concernent que Minecraft"));
         }
         inst.minecraft = Some(checked(settings, minecraft::total_memory())?);
         self.store.save(&inst)?;
@@ -436,7 +436,7 @@ impl Launcher {
 
     pub fn diagnose(&self, id: &str) -> Result<Diagnosis> {
         let inst = self.open_unlocked(id)?;
-        let log = self.log_path(id)?.map(|p| diagnose::read_log(&p)).transpose().context("Journal illisible")?;
+        let log = self.log_path(id)?.map(|p| diagnose::read_log(&p)).transpose().context(tr!("Journal illisible"))?;
         Ok(Diagnosis {
             analyzed: log.is_some(),
             played: inst.last_played.is_some(),
@@ -577,12 +577,12 @@ impl Launcher {
             return Ok(gamebanana::profile(&self.net, gamebanana_game(inst.game)?, mod_id).await?.choices());
         }
         let catalog = self.catalog(steam_game(inst.game)?.community).await?;
-        let package = thunderstore::find(&catalog, key).context("Thunderstore ne propose plus ce mod")?;
+        let package = thunderstore::find(&catalog, key).context(tr!("Thunderstore ne propose plus ce mod"))?;
         let warning = package.warning(inst.loader, inst.backend.unwrap_or(Backend::Il2cpp));
         let versions = package.versions.iter().enumerate().map(|(i, v)| ModVersion {
             id: v.clone(),
             name: v.clone(),
-            details: if i == 0 { "Dernière version".into() } else { String::new() },
+            details: if i == 0 { tr!("Dernière version") } else { String::new() },
             date: if i == 0 { package.date_updated.clone() } else { String::new() },
             size: 0,
             warning: warning.clone(),
@@ -601,7 +601,7 @@ impl Launcher {
         let _guard = self.writing.lock().await;
         self.ensure_stopped(id)?;
         let mut inst = self.store.load(id)?;
-        step(on, "Recherche des dépendances");
+        step(on, tr!("Recherche des dépendances"));
         if inst.game == Game::MINECRAFT {
             let mut done = self.install_modrinth(&mut inst, key, kind, version, on).await?;
             if kind == Kind::Shader {
@@ -611,7 +611,7 @@ impl Launcher {
         }
         match gamebanana::parse_key(key) {
             Some(mod_id) => {
-                let file = version.map(str::parse::<u64>).transpose().context("Fichier GameBanana inconnu")?;
+                let file = version.map(str::parse::<u64>).transpose().context(tr!("Fichier GameBanana inconnu"))?;
                 self.install_gamebanana(&mut inst, mod_id, key, file, on).await
             }
             None => self.install_thunderstore(&mut inst, key, version, on).await,
@@ -641,13 +641,13 @@ impl Launcher {
                 }
                 self.store.save(inst)?;
             }
-            Err(e) => done.notes.push(format!("Le shader est installé, mais {name}, qui l'affiche, n'a pas pu l'être : {e:#}")),
+            Err(e) => done.notes.push(tr!("Le shader est installé, mais {0}, qui l'affiche, n'a pas pu l'être : {1}", name, format!("{e:#}"))),
         }
         Ok(())
     }
 
     async fn install_gamebanana(&self, inst: &mut Instance, mod_id: u64, asked: &str, file: Option<u64>, on: OnProgress<'_>) -> Result<Installed> {
-        step(on, "Lecture de la fiche GameBanana");
+        step(on, tr!("Lecture de la fiche GameBanana"));
         let profile = gamebanana::profile(&self.net, gamebanana_game(inst.game)?, mod_id).await?;
         let file = profile.pick(file)?;
         let identity = profile.identity(asked, file);
@@ -669,7 +669,7 @@ impl Launcher {
                     }
                     self.store.save(inst)?;
                 }
-                Err(e) => done.notes.push(format!("{dep}, demandé par ce mod, n'a pas pu être installé : {e:#}")),
+                Err(e) => done.notes.push(tr!("{0}, demandé par ce mod, n'a pas pu être installé : {1}", dep, format!("{e:#}"))),
             }
         }
         let (_, mut elsewhere) = profile.requirements();
@@ -679,9 +679,9 @@ impl Launcher {
             !deps.iter().any(|d| inst.mods.iter().any(|m| &m.key == d) && plain(name).contains(&plain(d.rsplit('-').next().unwrap_or(d))))
         });
         if !elsewhere.is_empty() {
-            done.notes.push(format!("Sa page demande aussi : {}. À installer toi-même.", elsewhere.join(", ")));
+            done.notes.push(tr!("Sa page demande aussi : {0}. À installer toi-même.", elsewhere.join(", ")));
         } else if deps.is_empty() && inst.mods.iter().any(|m| m.key == key && !m.files.iter().any(|f| f.to_lowercase().ends_with(".dll"))) {
-            done.notes.push("Ce mod ne contient pas de plugin : lis les instructions de sa page, il a peut-être besoin d'un autre mod.".into());
+            done.notes.push(tr!("Ce mod ne contient pas de plugin : lis les instructions de sa page, il a peut-être besoin d'un autre mod."));
         }
         Ok(done)
     }
@@ -710,9 +710,9 @@ impl Launcher {
             files
         });
         let _ = fs::remove_file(&download);
-        let files = extracted.with_context(|| format!("Installation de {}", profile.name))?;
+        let files = extracted.with_context(|| tr!("Installation de {0}", profile.name))?;
         if files.is_empty() {
-            bail!("« {} » ne contient aucun fichier à installer", profile.name);
+            bail!(tr!("« {0} » ne contient aucun fichier à installer", profile.name));
         }
         let (mut deps, _) = profile.requirements();
         if files.iter().any(|f| f.to_lowercase().ends_with(".cbb")) && !deps.iter().any(|d| d == CREWBOOM) {
@@ -780,10 +780,10 @@ impl Launcher {
                     unavailable.push(next);
                     continue;
                 }
-                bail!("« {next} » est nécessaire, mais Thunderstore ne le propose pas pour {}", game.name);
+                bail!(tr!("« {0} » est nécessaire, mais Thunderstore ne le propose pas pour {1}", next, game.name));
             };
             if let Some(other) = package.other_loader(inst.loader).filter(|_| !forced) {
-                bail!("« {} » demande {}, alors que cet environnement utilise {}.", package.title(), other.name(), inst.loader.name());
+                bail!(tr!("« {0} » demande {1}, alors que cet environnement utilise {2}.", package.title(), other.name(), inst.loader.name()));
             }
             // Certains mods déclarent les deux variantes d'une bibliothèque ; une seule sert ici.
             if !main && !other_backend && package.other_backend(backend) {
@@ -792,7 +792,7 @@ impl Launcher {
             let mut deps = package.latest.dependencies.clone();
             if let Some(version) = chosen.filter(|v| main && *v != package.latest.version_number) {
                 if !package.versions.iter().any(|v| v == version) {
-                    bail!("Thunderstore ne propose plus la version {version} de {}", package.title());
+                    bail!(tr!("Thunderstore ne propose plus la version {0} de {1}", version, package.title()));
                 }
                 deps = thunderstore::dependencies(&self.net, package, version).await?;
                 older = true;
@@ -859,7 +859,7 @@ impl Launcher {
             extract(&archive, &dir, layout, backend, &package.full_name, package.is_modpack())
         });
         let _ = fs::remove_file(&archive);
-        let files = extracted.with_context(|| format!("Installation de {}", package.title()))?;
+        let files = extracted.with_context(|| tr!("Installation de {0}", package.title()))?;
         let entry = InstalledMod {
             key: package.full_name.clone(),
             source: Source::Thunderstore,
@@ -885,7 +885,7 @@ impl Launcher {
             Some(id) => {
                 let version = modrinth::version(&self.net, id).await?;
                 if version.project_id != key {
-                    bail!("Cette version appartient à un autre mod");
+                    bail!(tr!("Cette version appartient à un autre mod"));
                 }
                 Some(version)
             }
@@ -939,7 +939,7 @@ impl Launcher {
             version: version.version_number.clone(),
             icon: project.icon_url.clone().filter(|i| !i.is_empty()),
             url: Some(project.url()),
-            files: files.with_context(|| format!("Installation de {}", project.title))?,
+            files: files.with_context(|| tr!("Installation de {0}", project.title))?,
             enabled: true,
             auto,
             deps: version.required(),
@@ -987,19 +987,19 @@ impl Launcher {
         let mut done = Installed { names: vec![], missing: vec![], notes: vec![] };
         let mut shader = false;
         for path in paths {
-            let name = path.file_name().and_then(|n| n.to_str()).context("Nom de fichier illisible")?.to_owned();
+            let name = path.file_name().and_then(|n| n.to_str()).context(tr!("Nom de fichier illisible"))?.to_owned();
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
             let (kind, folder) = match (inst.loader, ext.as_str()) {
                 (Loader::MelonLoader, "dll") => (Kind::Mod, "Mods"),
                 (Loader::BepInEx, "dll") => (Kind::Mod, "BepInEx/plugins"),
                 (Loader::MelonLoader | Loader::BepInEx, "zip" | "7z" | "rar") => (Kind::Mod, ""),
-                (Loader::MelonLoader | Loader::BepInEx, _) => bail!("« {name} » n'est pas pris en charge. Ajoute un fichier .zip, .7z, .rar ou .dll."),
+                (Loader::MelonLoader | Loader::BepInEx, _) => bail!(tr!("« {0} » n'est pas pris en charge. Ajoute un fichier .zip, .7z, .rar ou .dll.", name)),
                 (_, "jar") => (Kind::Mod, Kind::Mod.folder()),
                 (_, "zip") => {
                     let kind = pack_kind(path)?;
                     (kind, kind.folder())
                 }
-                _ => bail!("« {name} » n'est pas pris en charge. Ajoute un fichier .jar ou .zip."),
+                _ => bail!(tr!("« {0} » n'est pas pris en charge. Ajoute un fichier .jar ou .zip.", name)),
             };
             let mut entry = local_mod(&name, kind, vec![], true);
             entry.files = self.replace_files(&inst, &entry.key, || {
@@ -1014,7 +1014,7 @@ impl Launcher {
                 let dest = game.join(folder).join(&name);
                 if dest != *path {
                     fs::create_dir_all(dest.parent().unwrap_or(&game))?;
-                    fs::copy(path, &dest).with_context(|| format!("Copie de {name} impossible"))?;
+                    fs::copy(path, &dest).with_context(|| tr!("Copie de {0} impossible", name))?;
                 }
                 Ok(vec![format!("{folder}/{name}")])
             })?;
@@ -1033,7 +1033,7 @@ impl Launcher {
         self.ensure_stopped(id)?;
         let mut inst = self.store.load(id)?;
         let loader = inst.loader;
-        let m = inst.mods.iter_mut().find(|m| m.key == key).context("Ce mod n'est plus installé")?;
+        let m = inst.mods.iter_mut().find(|m| m.key == key).context(tr!("Ce mod n'est plus installé"))?;
         self.toggle_files(id, loader, m, enabled)?;
         self.store.save(&inst)?;
         Ok(inst)
@@ -1047,7 +1047,7 @@ impl Launcher {
             let (on, off) = (game.join(f), with_disabled(&game.join(f)));
             let (from, to) = if enabled { (&off, &on) } else { (&on, &off) };
             if from.exists() {
-                fs::rename(from, to).with_context(|| format!("{} est utilisé. Ferme le jeu et réessaie", m.name))?;
+                fs::rename(from, to).with_context(|| tr!("{0} est utilisé. Ferme le jeu et réessaie", m.name))?;
             }
         }
         m.enabled = enabled;
@@ -1062,7 +1062,7 @@ impl Launcher {
         let mut next = Some(key.to_owned());
         let mut removed = vec![];
         while let Some(k) = next {
-            let at = inst.mods.iter().position(|m| m.key == k).context("Ce mod n'est plus installé")?;
+            let at = inst.mods.iter().position(|m| m.key == k).context(tr!("Ce mod n'est plus installé"))?;
             self.delete_files(&inst, &inst.mods[at])?;
             removed.push(inst.mods.remove(at).name);
             self.store.save(&inst)?;
@@ -1079,7 +1079,7 @@ impl Launcher {
             let Some(rel) = safe_rel(f).filter(|_| !shared) else { continue };
             for path in [game.join(&rel), with_disabled(&game.join(&rel))] {
                 if path.is_file() {
-                    fs::remove_file(&path).with_context(|| format!("{} est utilisé. Ferme le jeu et réessaie", m.name))?;
+                    fs::remove_file(&path).with_context(|| tr!("{0} est utilisé. Ferme le jeu et réessaie", m.name))?;
                 }
             }
             // Dossiers propres au mod devenus vides ; les dossiers de base (« Mods », « BepInEx/plugins ») restent.
@@ -1145,9 +1145,9 @@ impl Launcher {
     pub async fn download_update(&self, current: &str, on: OnProgress<'_>) -> Result<PathBuf> {
         let _guard = self.writing.lock().await;
         if !self.running().is_empty() {
-            bail!("Un jeu est ouvert. Ferme-le, puis mets à jour.");
+            bail!(tr!("Un jeu est ouvert. Ferme-le, puis mets à jour."));
         }
-        let update = update::check(&self.net, current).await?.context("Tu as déjà la dernière version.")?;
+        let update = update::check(&self.net, current).await?.context(tr!("Tu as déjà la dernière version."))?;
         update::download(&self.net, &update, &self.store.cache(), on).await
     }
 
@@ -1182,7 +1182,7 @@ impl Launcher {
         let child = match unity::game(inst.game) {
             Some(def) => {
                 let steam_dir =
-                    self.game_dir(inst.game).with_context(|| format!("{} est introuvable. Indique son dossier dans « Jeux ».", def.name))?;
+                    self.game_dir(inst.game).with_context(|| tr!("{0} est introuvable. Indique son dossier dans « Jeux ».", def.name))?;
                 def.mirror(&steam_dir, &game)?;
                 inst.backend = Some(unity::backend(&game));
                 steam::ensure_running().await?;
@@ -1213,14 +1213,14 @@ impl Launcher {
 
     fn ensure_stopped(&self, id: &str) -> Result<()> {
         if self.running.lock().unwrap().contains(id) {
-            bail!("Le jeu est ouvert avec cet environnement. Ferme-le d'abord.");
+            bail!(tr!("Le jeu est ouvert avec cet environnement. Ferme-le d'abord."));
         }
         Ok(())
     }
 }
 
 fn steam_game(game: Game) -> Result<&'static UnityGame> {
-    unity::game(game).context("Ce jeu ne passe pas par Steam")
+    unity::game(game).context(tr!("Ce jeu ne passe pas par Steam"))
 }
 
 fn locate(game: &UnityGame, settings: &Settings, libraries: &[PathBuf]) -> Option<PathBuf> {
@@ -1230,23 +1230,23 @@ fn locate(game: &UnityGame, settings: &Settings, libraries: &[PathBuf]) -> Optio
 
 fn checked(mut s: McSettings, max_memory: u32) -> Result<McSettings> {
     if !(1024..=max_memory).contains(&s.memory) {
-        bail!("La mémoire doit être comprise entre 1 Go et {} Go", max_memory / 1024);
+        bail!(tr!("La mémoire doit être comprise entre 1 Go et {0} Go", max_memory / 1024));
     }
     if s.java_args.len() > 500 || s.java_args.chars().any(char::is_control) {
-        bail!("Les arguments Java sont trop longs ou illisibles");
+        bail!(tr!("Les arguments Java sont trop longs ou illisibles"));
     }
     // La mémoire a son propre réglage : un second « -Xmx » le contredirait.
     s.java_args = s.java_args.split_whitespace().filter(|a| !a.starts_with("-Xmx")).collect::<Vec<_>>().join(" ");
     match (s.width, s.height) {
         (None, None) => {}
         (Some(w), Some(h)) if (320..=7680).contains(&w) && (240..=4320).contains(&h) => {}
-        _ => bail!("La fenêtre doit mesurer au moins 320 × 240, avec une largeur et une hauteur"),
+        _ => bail!(tr!("La fenêtre doit mesurer au moins 320 × 240, avec une largeur et une hauteur")),
     }
     s.java_path = s.java_path.map(|p| p.trim().to_owned()).filter(|p| !p.is_empty());
     if let Some(path) = &s.java_path {
         let name = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or_default().to_lowercase();
         if !["javaw.exe", "java.exe"].contains(&name.as_str()) || !Path::new(path).is_file() {
-            bail!("Choisis le fichier javaw.exe d'une installation de Java");
+            bail!(tr!("Choisis le fichier javaw.exe d'une installation de Java"));
         }
     }
     Ok(s)
@@ -1268,9 +1268,9 @@ fn copy_name(name: &str, others: &[Instance]) -> String {
 fn clean_name(name: &str) -> Result<String> {
     let name = name.trim();
     match name.chars().count() {
-        0 => bail!("Donne un nom à l'environnement"),
+        0 => bail!(tr!("Donne un nom à l'environnement")),
         1..=40 => Ok(name.to_owned()),
-        _ => bail!("Le nom est limité à 40 caractères"),
+        _ => bail!(tr!("Le nom est limité à 40 caractères")),
     }
 }
 
@@ -1278,7 +1278,7 @@ fn unavailable_note(names: &[String]) -> Vec<String> {
     if names.is_empty() {
         return vec![];
     }
-    vec![format!("Introuvable pour cette version, donc non installé : {}. Le mod risque de ne pas démarrer.", names.join(", "))]
+    vec![tr!("Introuvable pour cette version, donc non installé : {0}. Le mod risque de ne pas démarrer.", names.join(", "))]
 }
 
 fn local_mod(file: &str, kind: Kind, files: Vec<String>, enabled: bool) -> InstalledMod {
@@ -1302,7 +1302,7 @@ fn local_mod(file: &str, kind: Kind, files: Vec<String>, enabled: bool) -> Insta
 }
 
 fn gamebanana_game(game: Game) -> Result<u32> {
-    unity::game(game).and_then(|g| g.gamebanana).context("Ce jeu n'a pas de mods sur GameBanana")
+    unity::game(game).and_then(|g| g.gamebanana).context(tr!("Ce jeu n'a pas de mods sur GameBanana"))
 }
 
 fn is_shader_loader(key: &str) -> bool {
@@ -1310,21 +1310,21 @@ fn is_shader_loader(key: &str) -> bool {
 }
 
 fn pack_kind(path: &Path) -> Result<Kind> {
-    let zip = zip::ZipArchive::new(fs::File::open(path)?).context("Archive illisible")?;
+    let zip = zip::ZipArchive::new(fs::File::open(path)?).context(tr!("Archive illisible"))?;
     let has = |prefix: &str| zip.file_names().any(|n| n.starts_with(prefix));
     if has("shaders/") {
         Ok(Kind::Shader)
     } else if has("pack.mcmeta") {
         Ok(Kind::ResourcePack)
     } else {
-        bail!("Ce fichier .zip n'est ni un pack de ressources, ni un shader")
+        bail!(tr!("Ce fichier .zip n'est ni un pack de ressources, ni un shader"))
     }
 }
 
 /// Extrait une archive de mod et renvoie les fichiers posés. `mod_dir` est le dossier donné au mod dans BepInEx.
 /// `may_be_empty` : un pack de mods peut n'être qu'une liste de dépendances.
 fn extract(archive: &Path, game: &Path, loader: Loader, backend: Backend, mod_dir: &str, may_be_empty: bool) -> Result<Vec<String>> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?).context("Archive illisible")?;
+    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?).context(tr!("Archive illisible"))?;
     let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index_raw(i).map(|e| e.name().to_owned())).collect::<Result<_, _>>()?;
     let plan = match loader {
         Loader::BepInEx => thunderstore::bepinex_layout(&names, mod_dir),
@@ -1337,13 +1337,13 @@ fn extract(archive: &Path, game: &Path, loader: Loader, backend: Backend, mod_di
     let mut seen = HashSet::new();
     for (i, dest, target) in plan {
         let rel = dest.to_string_lossy().replace('\\', "/");
-        let rel = safe_rel(&rel).context("Archive refusée : chemin interdit")?;
+        let rel = safe_rel(&rel).context(tr!("Archive refusée : chemin interdit"))?;
         let out = game.join(&rel);
         if target == Target::Config && out.exists() {
             continue;
         }
         fs::create_dir_all(out.parent().unwrap_or(game))?;
-        let mut file = fs::File::create(&out).with_context(|| format!("{} est utilisé. Ferme le jeu et réessaie", out.display()))?;
+        let mut file = fs::File::create(&out).with_context(|| tr!("{0} est utilisé. Ferme le jeu et réessaie", out.display()))?;
         std::io::copy(&mut zip.by_index(i)?, &mut file)?;
         // Un dossier aplati peut donner deux fois le même nom : le dernier fichier gagne, une seule entrée suffit.
         if target == Target::Owned && seen.insert(rel.to_string_lossy().to_lowercase()) {

@@ -33,13 +33,13 @@ pub async fn ensure(net: &Net, root: &Path, major: u32, on: OnProgress<'_>) -> R
     if let Some(exe) = find(&dir) {
         return Ok(exe);
     }
-    step(on, format!("Préparation de Java {major}"));
+    step(on, tr!("Préparation de Java {0}", major));
     let assets: Vec<Asset> = net
         .json(&format!(
             "https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse"
         ))
         .await?;
-    let package = assets.into_iter().next().map(|a| a.binary.package).with_context(|| format!("Java {major} est introuvable"))?;
+    let package = assets.into_iter().next().map(|a| a.binary.package).with_context(|| tr!("Java {0} est introuvable", major))?;
     let archive = root.join("cache").join(format!("java-{major}.zip"));
     net.download(&package.link, &archive, &Checksum::Sha256(package.checksum), &format!("Java {major}"), on).await?;
     let staging = root.join("java").join(format!(".{major}"));
@@ -53,7 +53,7 @@ pub async fn ensure(net: &Net, root: &Path, major: u32, on: OnProgress<'_>) -> R
     .await??;
     tokio::fs::rename(&staging, &dir).await?;
     let _ = tokio::fs::remove_file(&archive).await;
-    find(&dir).context("L'archive de Java ne contient pas java.exe")
+    find(&dir).context(tr!("L'archive de Java ne contient pas java.exe"))
 }
 
 fn find(dir: &Path) -> Option<PathBuf> {
