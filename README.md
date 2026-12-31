@@ -1,12 +1,28 @@
 # Mz Launcher
 
-Des environnements de mods séparés pour **99 jeux**, créés en quelques clics : Minecraft, Schedule I, Lethal Company, Valheim, Risk of Rain 2, R.E.P.O. et [tous les autres](#jeux-pris-en-charge). Gratuit, open source, pour Windows 10 et 11.
+Des environnements de mods séparés pour **99 jeux**, créés en quelques clics : Minecraft, Schedule I, Lethal Company, Valheim, Risk of Rain 2, R.E.P.O. et [tous les autres](#jeux-pris-en-charge). Le jeu d'origine n'est jamais modifié. Gratuit, open source, pour Windows 10 et 11.
 
-[Télécharger](https://github.com/justlaccom/mz-launcher/releases/latest/download/MzLauncher-Setup.exe) | [Site](https://mz.laccom.net)
+**[Télécharger pour Windows](https://github.com/justlaccom/mz-launcher/releases/latest/download/MzLauncher-Setup.exe)** | [Site](https://mz.laccom.net) | [Nouveautés](CHANGELOG.md) | [Signaler un problème](https://github.com/justlaccom/mz-launcher/issues)
 
-![Les mods installés dans un environnement](docs/mods.png)
+![Les mods d'un environnement R.E.P.O., chacun avec son interrupteur](docs/mods.png)
 
-*English: a Windows mod launcher that keeps each modded setup in its own isolated environment, for 99 games: Minecraft, Schedule I, Lethal Company, Valheim, Risk of Rain 2, R.E.P.O. and more. The app is available in 16 languages.*
+*English: a free, open source mod manager for Windows. Each modded setup lives in its own environment and your original game is never touched. 99 games, including Minecraft, Schedule I, Lethal Company, Valheim, Risk of Rain 2 and R.E.P.O. The app and the [website](https://mz.laccom.net/en/) are available in 16 languages.*
+
+## En images
+
+| Tous tes environnements | Le catalogue, sans quitter l'application |
+| --- | --- |
+| ![La liste des environnements, un bouton Jouer sur chacun](docs/environnements.png) | ![Le catalogue de mods, avec la case Compatibles seulement](docs/catalogue.png) |
+| **Un nouvel environnement en trois choix** | **16 langues** |
+| ![La fenêtre de création : le jeu, le nom, la version du chargeur](docs/nouveau.png) | ![Le menu des langues, un drapeau pour chacune](docs/langues.png) |
+
+## Premiers pas
+
+1. Lance `MzLauncher-Setup.exe`. L'installateur n'est pas signé : si Windows affiche un avertissement, clique sur « Informations complémentaires » puis « Exécuter quand même ».
+2. Clique sur « Nouvel environnement », choisis le jeu et donne-lui un nom. Le chargeur de mods s'installe tout seul.
+3. Ajoute des mods depuis l'onglet « Catalogue », puis clique sur « Jouer ».
+
+Les jeux Steam doivent être installés sur le PC. Minecraft Java demande son launcher officiel et ton compte.
 
 ## Ce qu'il fait
 
@@ -19,19 +35,21 @@ Des environnements de mods séparés pour **99 jeux**, créés en quelques clics
 | Lancement | Direct, Steam ouvert | Par le launcher officiel, avec un profil dédié |
 | Sauvegardes | Communes à tous les environnements | Propres à chaque environnement |
 
-Le catalogue ne montre au départ que les mods compatibles avec l'environnement. En décochant « Compatibles seulement », les autres apparaissent avec la raison, et chacun peut choisir la version à installer : une version choisie à la main reste en place lors des mises à jour.
+**Les mods**
 
-Les dépendances sont installées automatiquement, et retirées quand plus aucun mod n'en a besoin. Un mod peut être désactivé sans être supprimé. Avec Minecraft, Iris (Oculus avec Forge) s'installe avec le premier shader, et la mémoire, la taille de la fenêtre et Java se règlent par environnement.
+- Les dépendances s'installent toutes seules, et repartent quand plus aucun mod n'en a besoin.
+- Un mod se désactive sans être supprimé.
+- Le catalogue ne montre au départ que les mods compatibles. En décochant « Compatibles seulement », les autres apparaissent avec la raison, et tu choisis la version à installer : elle reste en place lors des mises à jour.
+- Avec Minecraft, Iris (Oculus avec Forge) s'installe avec le premier shader. La mémoire, la taille de la fenêtre et Java se règlent par environnement.
 
-Pour essayer sans casser ce qui marche :
+**Les environnements**
 
-- **Copie.** Un environnement se duplique avec ses mods et ses réglages.
-- **Pourquoi ça plante.** Après la partie, le journal de BepInEx ou MelonLoader est lu : les mods qui ne se sont pas chargés ou qui ont signalé des erreurs sont nommés. Pour Minecraft, le diagnostic se consulte à la main.
-- **Raccourci.** Une icône sur le Bureau, avec le logo du jeu, ouvre Mz Launcher sur un environnement.
+- **Copie.** Un environnement se duplique avec ses mods et ses réglages, pour essayer sans casser ce qui marche.
+- **Pourquoi ça plante.** Après la partie, le journal de BepInEx ou MelonLoader est lu et les mods en cause sont nommés. Pour Minecraft, le diagnostic se consulte à la main.
+- **Raccourci.** Une icône sur le Bureau, avec le logo du jeu, ouvre Mz Launcher directement sur l'environnement.
+- **Partage.** Un petit fichier `.mz` contient la liste des mods et leurs versions, sans les mods ni les réglages. Celui qui l'ouvre télécharge les mêmes mods depuis Thunderstore, GameBanana ou Modrinth. Les mods ajoutés à la main n'y sont pas.
 
-Un environnement se partage avec un petit fichier `.mz` : il contient la liste des mods et leurs versions, mais aucun mod ni réglage. Celui qui l'ouvre télécharge les mêmes mods depuis Thunderstore, GameBanana ou Modrinth. Les mods ajoutés à la main n'y sont pas.
-
-L'application cherche une nouvelle version au démarrage puis toutes les cinq minutes, et se met à jour en un clic. L'installateur vient des versions publiées ici, et son empreinte SHA-256 est vérifiée avant de le lancer.
+**L'application** cherche une nouvelle version au démarrage puis toutes les cinq minutes, et se met à jour en un clic. L'empreinte SHA-256 de l'installateur est vérifiée avant de le lancer.
 
 ## Langues
 
@@ -102,4 +120,4 @@ Pour publier une version, décris-la dans `CHANGELOG.md`, change le numéro dans
 
 ## Licence
 
-[MIT](LICENSE). Projet indépendant, sans lien avec les éditeurs des jeux, Valve, Thunderstore ou Modrinth. Les mods appartiennent à leurs auteurs.
+[MIT](LICENSE). Projet indépendant, sans lien avec les éditeurs des jeux, Valve, Thunderstore, Modrinth, GameBanana, Nexus Mods ou CurseForge. Les mods appartiennent à leurs auteurs.
