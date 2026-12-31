@@ -53,7 +53,7 @@ export function InstanceSettings({ instance, locked, notify, onRenamed, onDuplic
       <Row title={t('Copie')} help={t('Un second environnement avec les mêmes mods et réglages, pour essayer sans risque.')}>
         <Button disabled={locked} onClick={onDuplicate}><Copy size={14} /> {t('Dupliquer')}</Button>
       </Row>
-      <Row title={t('Raccourci')} help={t('Une icône sur le Bureau, avec le logo du jeu, qui ouvre Mz Launcher sur cet environnement.')}>
+      <Row title={t('Raccourci')} help={t('Une icône sur le Bureau, avec le logo du jeu, qui lance directement cet environnement.')}>
         <Button onClick={onShortcut}><MonitorDown size={14} /> {t('Créer un raccourci sur le Bureau')}</Button>
       </Row>
       <Row title={t('Partage')} help={t("Un fichier avec la liste des mods et leurs versions, pour qu'un ami ait les mêmes. Les réglages des mods n'y sont pas.")}>

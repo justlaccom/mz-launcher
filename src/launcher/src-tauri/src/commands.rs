@@ -196,10 +196,11 @@ pub async fn check_updates(l: App<'_>, id: String) -> Res<Vec<Update>> {
     l.updates(&id).await.map_err(text)
 }
 
-#[tauri::command]
-pub async fn play(app: AppHandle, l: App<'_>, id: String) -> Res<()> {
-    if let Some(mut child) = l.play(&id).await.map_err(text)? {
-        let launcher = l.inner().clone();
+/// Lance l'environnement et, pour un jeu Steam, le suit jusqu'à sa fermeture.
+pub async fn start(app: &AppHandle, id: String) -> Res<()> {
+    let launcher = app.state::<Arc<Launcher>>().inner().clone();
+    if let Some(mut child) = launcher.play(&id).await.map_err(text)? {
+        let app = app.clone();
         let started = Instant::now();
         tauri::async_runtime::spawn(async move {
             let status = child.wait().await;
@@ -210,6 +211,11 @@ pub async fn play(app: AppHandle, l: App<'_>, id: String) -> Res<()> {
         });
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn play(app: AppHandle, id: String) -> Res<()> {
+    start(&app, id).await
 }
 
 #[tauri::command]

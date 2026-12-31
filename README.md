@@ -46,7 +46,7 @@ Les jeux Steam doivent être installés sur le PC. Minecraft Java demande son la
 
 - **Copie.** Un environnement se duplique avec ses mods et ses réglages, pour essayer sans casser ce qui marche.
 - **Pourquoi ça plante.** Après la partie, le journal de BepInEx ou MelonLoader est lu et les mods en cause sont nommés. Pour Minecraft, le diagnostic se consulte à la main.
-- **Raccourci.** Une icône sur le Bureau, avec le logo du jeu, ouvre Mz Launcher directement sur l'environnement.
+- **Raccourci.** Une icône sur le Bureau, avec le logo du jeu, lance directement le jeu de l'environnement, sans ouvrir Mz Launcher.
 - **Partage.** Un petit fichier `.mz` contient la liste des mods et leurs versions, sans les mods ni les réglages. Celui qui l'ouvre télécharge les mêmes mods depuis Thunderstore, GameBanana ou Modrinth. Les mods ajoutés à la main n'y sont pas.
 
 **L'application** cherche une nouvelle version au démarrage puis toutes les cinq minutes, et se met à jour en un clic. L'empreinte SHA-256 de l'installateur est vérifiée avant de le lancer.

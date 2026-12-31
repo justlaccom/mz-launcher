@@ -66,10 +66,12 @@ export function App() {
         setCurrent({ id: payload.id, tab: 'diagnostic', at: Date.now() })
         notify(t('Un problème a été repéré pendant la partie : voici le diagnostic.'), true)
       }),
-      // Un raccourci cliqué alors que l'application est déjà ouverte.
+      // Un raccourci a lancé un jeu pendant que l'application était ouverte.
+      listen('game-started', () => void refresh()),
+      // Le lancement d'un raccourci a échoué : on le refait ici, pour dire pourquoi.
       listen('play-requested', () => void api.takeRequested().then(setRequested)),
     ]
-    // Ou au démarrage, quand c'est le raccourci qui l'a ouverte.
+    // Ou dès l'ouverture, si l'échec a eu lieu avant que l'interface soit prête.
     api.takeRequested().then((id) => id && setRequested(id))
     return () => {
       clearInterval(timer)
@@ -105,6 +107,7 @@ export function App() {
     setCreating(null)
     setImporting(null)
     setCurrent({ id: i.id })
+    if (!state.running.includes(i.id)) play(i)
   }, [requested, state])
 
   async function duplicate(i: Instance) {

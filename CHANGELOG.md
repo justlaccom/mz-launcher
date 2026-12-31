@@ -2,6 +2,14 @@
 
 La section de chaque version est publiée sur GitHub et affichée dans la fenêtre de mise à jour de l'application.
 
+## 0.5.8
+
+- Le raccourci d'un environnement lance le jeu, et lui seul : Mz Launcher ne s'ouvre plus, sauf si le lancement échoue. Cela corrige la version 0.5.7.
+
+<!-- en -->
+
+- An environment shortcut now starts the game and nothing else: Mz Launcher stays closed unless the launch fails. This fixes version 0.5.7.
+
 ## 0.5.7
 
 - Le raccourci d'un environnement ouvre Mz Launcher sur cet environnement, sans lancer le jeu tout seul. Les raccourcis déjà sur le Bureau font pareil.

@@ -230,7 +230,7 @@
  "Copie": "副本",
  "Un second environnement avec les mêmes mods et réglages, pour essayer sans risque.": "一个模组和设置相同的第二环境，可以放心尝试。",
  "Raccourci": "快捷方式",
- "Une icône sur le Bureau, avec le logo du jeu, qui ouvre Mz Launcher sur cet environnement.": "桌面上带游戏图标的快捷方式，打开 Mz Launcher 并定位到此环境。",
+ "Une icône sur le Bureau, avec le logo du jeu, qui lance directement cet environnement.": "带游戏图标的桌面图标，可直接启动此环境。",
  "Partage": "分享",
  "Un fichier avec la liste des mods et leurs versions, pour qu'un ami ait les mêmes. Les réglages des mods n'y sont pas.": "包含模组及版本列表的文件，让朋友装上同样的内容。不含模组设置。",
  "Partager l'environnement": "分享环境",
