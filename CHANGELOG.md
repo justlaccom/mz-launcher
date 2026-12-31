@@ -2,6 +2,14 @@
 
 La section de chaque version est publiée sur GitHub et affichée dans la fenêtre de mise à jour de l'application.
 
+## 0.5.7
+
+- Le raccourci d'un environnement ouvre Mz Launcher sur cet environnement, sans lancer le jeu tout seul. Les raccourcis déjà sur le Bureau font pareil.
+
+<!-- en -->
+
+- An environment shortcut now opens Mz Launcher on that environment instead of starting the game by itself. Shortcuts already on your Desktop do the same.
+
 ## 0.5.6
 
 - Chaque langue a son drapeau.

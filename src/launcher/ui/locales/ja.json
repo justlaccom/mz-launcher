@@ -230,7 +230,7 @@
  "Copie": "コピー",
  "Un second environnement avec les mêmes mods et réglages, pour essayer sans risque.": "同じMODと設定の別環境を作り、安全に試せます。",
  "Raccourci": "ショートカット",
- "Une icône sur le Bureau, avec le logo du jeu, qui lance directement cet environnement.": "ゲームのロゴが付いたデスクトップアイコンから、この環境を直接起動します。",
+ "Une icône sur le Bureau, avec le logo du jeu, qui ouvre Mz Launcher sur cet environnement.": "ゲームのロゴが付いたデスクトップアイコンで、Mz Launcher がこの環境を開いた状態で起動します。",
  "Partage": "共有",
  "Un fichier avec la liste des mods et leurs versions, pour qu'un ami ait les mêmes. Les réglages des mods n'y sont pas.": "MODとバージョンの一覧ファイルです。友達も同じ構成にできます。MODの設定は含まれません。",
  "Partager l'environnement": "環境を共有",

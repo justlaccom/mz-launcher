@@ -105,7 +105,6 @@ export function App() {
     setCreating(null)
     setImporting(null)
     setCurrent({ id: i.id })
-    if (!state.running.includes(i.id)) play(i)
   }, [requested, state])
 
   async function duplicate(i: Instance) {

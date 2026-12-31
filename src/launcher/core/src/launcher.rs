@@ -452,7 +452,7 @@ impl Launcher {
         Ok(inst)
     }
 
-    /// Crée un raccourci qui lance cet environnement, avec le logo du jeu. `app` : l'exécutable de Mz Launcher.
+    /// Crée un raccourci qui ouvre cet environnement, avec le logo du jeu. `app` : l'exécutable de Mz Launcher.
     pub async fn shortcut(&self, id: &str, desktop: &Path, app: &Path) -> Result<PathBuf> {
         let inst = self.store.load(id)?;
         // Logo indisponible (hors ligne) : l'icône du programme du jeu, sinon celle de Mz Launcher.

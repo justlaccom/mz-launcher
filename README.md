@@ -27,7 +27,7 @@ Pour essayer sans casser ce qui marche :
 
 - **Copie.** Un environnement se duplique avec ses mods et ses réglages.
 - **Pourquoi ça plante.** Après la partie, le journal de BepInEx ou MelonLoader est lu : les mods qui ne se sont pas chargés ou qui ont signalé des erreurs sont nommés. Pour Minecraft, le diagnostic se consulte à la main.
-- **Raccourci.** Une icône sur le Bureau, avec le logo du jeu, lance directement un environnement.
+- **Raccourci.** Une icône sur le Bureau, avec le logo du jeu, ouvre Mz Launcher sur un environnement.
 
 Un environnement se partage avec un petit fichier `.mz` : il contient la liste des mods et leurs versions, mais aucun mod ni réglage. Celui qui l'ouvre télécharge les mêmes mods depuis Thunderstore, GameBanana ou Modrinth. Les mods ajoutés à la main n'y sont pas.
 

@@ -1,4 +1,4 @@
-//! Raccourci Windows qui lance directement un environnement.
+//! Raccourci Windows qui ouvre Mz Launcher sur un environnement.
 
 use std::fs;
 use std::path::{Path, PathBuf};
